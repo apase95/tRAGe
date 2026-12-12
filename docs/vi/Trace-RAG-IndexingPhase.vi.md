@@ -13,6 +13,28 @@ flowchart TD
     class D focus
 ```
 
+## Chạy mẫu τ²-Bench
+
+```bash
+uv sync --locked --extra providers
+docker compose up -d --wait db
+uv run --locked python -m trage.indexing migrate
+sample=$(mktemp)
+uv run --locked python -m trage.indexing adapt \
+  data/tau2-airline/gpt-4.1.json --source gpt-4.1 --limit 1 > "$sample" &&
+uv run --locked --extra providers python -m trage.indexing ingest "$sample"
+rm -f "$sample"
+```
+
+- `adapt` chạy offline, chỉ xuất metadata được phép. Không giữ hội thoại, đối số tool, kết quả thô, đáp án benchmark hoặc tên tool ngoài allowlist. `ingest` gửi **văn bản chunk đã lọc** tới Google; cần `GOOGLE_API_KEY`, có thể đặt `GOOGLE_EMBEDDING_MODEL`.
+- JSONL phải có header run trước các span. Để gửi span đến trễ, lặp lại header đúng của run rồi gửi các span bổ sung. Run chưa kết thúc được lưu nhưng không lập chỉ mục. Bản ghi lỗi làm lệnh trả mã lỗi; ingestion commit theo từng run, không rollback các run đã thành công trước đó.
+- Chạy E2E offline với DB thật bằng `TRAGE_TEST_DB=1 uv run --locked pytest -q`. Embedding được thay bằng fixture trong suite; smoke test Google là bước riêng.
+
+## Giới hạn của adapter hiện tại
+
+- Mới hỗ trợ τ²-Bench Airline. Chunk dùng mẫu metadata nhỏ thay cho đoạn hội thoại, nên mất nội dung cần cho debug chi tiết như chuỗi retry, tool trả rỗng hoặc lập luận trong response. Chưa có phân đoạn theo số token hay nhãn span cho benchmark.
+- Đọc streaming theo run, nhưng vẫn giữ một run trong RAM. Chưa có checkpoint theo file, queue, retry/backoff do pipeline quản lý, xóa span theo snapshot hay quy trình chuyển index giữa các model. Vector giữ chung bảng; khi truy xuất phải lọc đúng embedding model.
+
 ## Đầu vào
 
 - Thu JSONL từ wrapper quanh model/tool; mỗi dòng là một `run` hoặc `span`. Không thu suy luận nội bộ của model. Có thể thêm adapter Langfuse hoặc OpenTelemetry sau.
