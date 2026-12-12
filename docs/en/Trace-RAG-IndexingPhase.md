@@ -13,6 +13,28 @@ flowchart TD
     class D focus
 ```
 
+## Run a τ²-Bench sample
+
+```bash
+uv sync --locked --extra providers
+docker compose up -d --wait db
+uv run --locked python -m trage.indexing migrate
+sample=$(mktemp)
+uv run --locked python -m trage.indexing adapt \
+  data/tau2-airline/gpt-4.1.json --source gpt-4.1 --limit 1 > "$sample" &&
+uv run --locked --extra providers python -m trage.indexing ingest "$sample"
+rm -f "$sample"
+```
+
+- `adapt` runs offline and emits allowlisted metadata only. It drops conversations, tool arguments, raw results, benchmark answers and unknown tool names. `ingest` sends **filtered chunk text** to Google; configure `GOOGLE_API_KEY` and optionally `GOOGLE_EMBEDDING_MODEL`.
+- Each JSONL group starts with a run header. Repeat the current header to append late spans. Unfinished runs are stored but not indexed. Failures yield a nonzero exit; transactions cover individual runs, not previously committed runs in the same file.
+- Run offline E2E tests with a real database using `TRAGE_TEST_DB=1 uv run --locked pytest -q`. The test suite substitutes fixture vectors; the live Google smoke check runs separately.
+
+## Current adapter limits
+
+- Supports τ²-Bench Airline only. Compact metadata templates omit conversation and detailed signals such as retry chains and empty tool results. Token-based chunking and gold evidence labels are not implemented.
+- Streaming is per run; a single run is held in memory. No file checkpoints, queue, pipeline-managed retry/backoff, snapshot-based span deletion, or model cutover workflow. Retrieval must filter by embedding model.
+
 ## Input
 
 - Capture JSONL from a model/tool wrapper, one `run` or `span` per line. Do not collect private model reasoning. Add a Langfuse or OpenTelemetry adapter later if needed.

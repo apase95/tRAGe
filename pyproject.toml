@@ -2,7 +2,7 @@
 name = "trage"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["fastapi", "psycopg[binary]", "python-dotenv", "uvicorn"]
+dependencies = ["fastapi", "ijson", "psycopg[binary]", "pydantic", "python-dotenv", "uvicorn"]
 
 [project.optional-dependencies]
 providers = ["httpx", "langchain-google-genai", "langchain-openai"]
