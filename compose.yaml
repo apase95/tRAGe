@@ -1,0 +1,20 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: trage
+      POSTGRES_USER: trage
+      POSTGRES_PASSWORD: trage-local
+    ports:
+      - '127.0.0.1:55433:5432'
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/01-vector.sql:ro
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -h 127.0.0.1 -U trage -d trage']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  db-data:
