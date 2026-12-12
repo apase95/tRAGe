@@ -2,13 +2,13 @@
 name = "trage"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["fastapi", "ijson", "psycopg[binary]", "pydantic", "python-dotenv", "uvicorn"]
+dependencies = ["fastapi", "httpx", "ijson", "langgraph", "psycopg[binary]", "pydantic", "python-dotenv", "uvicorn"]
 
 [project.optional-dependencies]
-providers = ["httpx", "langchain-google-genai", "langchain-openai"]
+providers = ["langchain-google-genai", "langchain-openai"]
 
 [dependency-groups]
-dev = ["httpx", "pytest", "ruff"]
+dev = ["pytest", "ruff"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

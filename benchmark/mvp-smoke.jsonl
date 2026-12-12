@@ -1,0 +1,10 @@
+{"id":"count-all","family":"count","request":{"question":"How many runs?"},"expected":{"route":"count","status":"ok","count":2}}
+{"id":"count-pass","family":"count","request":{"question":"Count passed runs"},"expected":{"route":"count","status":"ok","count":1}}
+{"id":"count-fail","family":"count","request":{"question":"Có bao nhiêu lần chạy thất bại?"},"expected":{"route":"count","status":"ok","count":1}}
+{"id":"count-timeout","family":"abstention","request":{"question":"How many runs timed out last week?"},"expected":{"route":"count","status":"insufficient_evidence"}}
+{"id":"count-unknown-entity","family":"abstention","request":{"question":"How many users?"},"expected":{"route":"count","status":"insufficient_evidence"}}
+{"id":"unknown-trace","family":"abstention","request":{"question":"Open trace","trace_id":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"},"expected":{"route":"lookup","status":"insufficient_evidence"}}
+{"id":"lookup","family":"lookup","request":{"question":"Open trace","trace_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"expected":{"route":"lookup","status":"ok"}}
+{"id":"compare","family":"compare","request":{"question":"Compare agent versions","trace_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"expected":{"route":"compare","status":"ok"}}
+{"id":"semantic-failure","family":"semantic","request":{"question":"search_direct_flight","outcome":"failed"},"expected":{"route":"similar","status":"ok"},"gold_spans":[["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","0:0"]]}
+{"id":"semantic-success","family":"semantic","request":{"question":"get_flight_status","outcome":"passed"},"expected":{"route":"similar","status":"ok"},"gold_spans":[["bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","0:0"]]}

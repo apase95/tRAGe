@@ -209,6 +209,7 @@ def main(argv=None):
         if args.command == "migrate":
             with psycopg.connect(database_url()) as conn:
                 conn.execute(MIGRATION.read_text())
+                conn.execute(MIGRATION.with_name("003_query.sql").read_text())
             return 0
         model = os.getenv("GOOGLE_EMBEDDING_MODEL", "gemini-embedding-001")
         embed = google_embedder(model)

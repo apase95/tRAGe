@@ -1,9 +1,13 @@
 import json
 import os
+import socket
 import subprocess
 import sys
+import time
+from pathlib import Path
 from uuid import uuid4
 
+import httpx
 import psycopg
 import pytest
 from psycopg import sql
@@ -206,3 +210,166 @@ def test_cli_edge_cases_are_fail_closed(tmp_path, db_env, case):
     assert conn.execute("SELECT count(*) FROM runs").fetchone() == (
         int(case == "unfinished"),
     )
+
+
+@pytest.fixture
+def query_http(tmp_path, db_env, request):
+    env, conn = db_env
+    records = []
+    for prefix, source, outcome, tool in [
+        ("a", "gpt-4.1", "failed", "search_direct_flight"),
+        ("b", "o4-mini", "passed", "get_flight_status"),
+    ]:
+        trace = prefix * 64
+        records.extend(
+            [
+                {
+                    "schema_version": 1,
+                    "type": "run",
+                    "trace_id": trace,
+                    "task_id": "d" * 64,
+                    "source": source,
+                    "outcome": outcome,
+                    "finished_at": "2025-01-01T00:00:00Z",
+                },
+                {
+                    "schema_version": 1,
+                    "type": "span",
+                    "trace_id": trace,
+                    "span_id": "0:0",
+                    "sequence": 0,
+                    "kind": "tool_result",
+                    "tool": tool,
+                    "status": "ok",
+                },
+            ]
+        )
+    path = tmp_path / "seed.jsonl"
+    path.write_text("\n".join(map(json.dumps, records)))
+    assert (
+        cli(
+            "ingest", path, env=env, embedding="lambda texts: [[1.,0.] for _ in texts]"
+        ).returncode
+        == 0
+    )
+    port = socket.socket()
+    port.bind(("127.0.0.1", 0))
+    number = port.getsockname()[1]
+    port.close()
+    server = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            """
+from importlib import import_module
+import os
+from trage.query import Claim, Explanation
+import uvicorn
+q = import_module('trage.query')
+q.embed_question = lambda question, model: [1.,0.] if question in {'search_direct_flight','get_flight_status'} else (_ for _ in ()).throw(ValueError())
+def explain(evidence):
+    mode = os.environ.get('TRAGE_TEST_BAD_CITATION')
+    if mode == '2':
+        raise RuntimeError('synthetic outage')
+    return Explanation(claims=[Claim(text='fixture', evidence_ids=['E999' if mode == '1' else 'E1'])])
+q.explain = explain
+uvicorn.run('trage.api:app',host='127.0.0.1',port=int(__import__('sys').argv[1]),log_level='warning')
+""",
+            str(number),
+        ],
+        env={
+            **env,
+            "TRAGE_QUERY_TOKEN": "fixture-token",
+            "OPENROUTER_QUERY_MODEL": "fixture-chat",
+            "TRAGE_TEST_BAD_CITATION": str(getattr(request, "param", 0)),
+        },
+    )
+    try:
+        with httpx.Client(
+            base_url=f"http://127.0.0.1:{number}",
+            headers={"Authorization": "Bearer fixture-token"},
+        ) as client:
+            for _ in range(100):
+                try:
+                    if client.get("/healthz").is_success:
+                        break
+                except httpx.HTTPError:
+                    if server.poll() is not None:
+                        raise RuntimeError("test server exited") from None
+                    time.sleep(0.03)
+            else:
+                raise RuntimeError("test server did not start")
+            yield client, conn
+    finally:
+        server.terminate()
+        server.wait(timeout=10)
+
+
+def test_live_http_benchmark(query_http):
+    from trage.evaluate import evaluate
+
+    client, _ = query_http
+    path = Path(__file__).resolve().parents[1] / "benchmark" / "mvp-smoke.jsonl"
+    cases = [json.loads(line) for line in path.read_text().splitlines()]
+    report = evaluate(client, cases)
+    assert all(
+        group["correctness"] == 1 and group["http_error_rate"] == 0 for group in report
+    )
+    assert all(
+        group["recall_at_5"] == 1
+        for group in report
+        if group["recall_at_5"] is not None
+    )
+    print(json.dumps(report))
+
+
+def test_live_http_session_expiry(query_http):
+    client, conn = query_http
+    session = str(uuid4())
+    client.post(
+        "/query",
+        json={"question": "Open run", "session_id": session, "trace_id": "a" * 64},
+    ).raise_for_status()
+    followup = client.post(
+        "/query", json={"question": "Open that run", "session_id": session}
+    ).json()
+    conn.execute("UPDATE query_sessions SET expires_at=now()-interval '1 second'")
+    expired = client.post(
+        "/query", json={"question": "Open that run", "session_id": session}
+    ).json()
+    assert followup["run"]["trace_id"] == "a" * 64
+    assert expired["reason"] == "missing_trace_reference"
+
+
+@pytest.mark.parametrize("query_http", [1], indirect=True)
+def test_live_http_invalid_citation_abstains(query_http):
+    client, _ = query_http
+    result = client.post(
+        "/query", json={"question": "search_direct_flight", "outcome": "failed"}
+    ).json()
+    assert result["reason"] == "invalid_or_missing_citations"
+    assert "claims" not in result
+
+
+@pytest.mark.parametrize("query_http", [2], indirect=True)
+def test_live_http_chat_failure_preserves_evidence(query_http):
+    client, _ = query_http
+    response = client.post(
+        "/query", json={"question": "search_direct_flight", "outcome": "failed"}
+    )
+    result = response.json()
+    assert response.status_code == 200
+    assert (
+        result["status"] == "degraded" and result["reason"] == "generation_unavailable"
+    )
+    assert result["evidence"] and result["claims"] == []
+
+
+def test_live_http_rejects_revoked_token(query_http):
+    client, _ = query_http
+    result = client.post(
+        "/query",
+        headers={"Authorization": "Bearer old-or-revoked"},
+        json={"question": "Count runs"},
+    )
+    assert result.status_code == 401

@@ -1,5 +1,9 @@
 # Phase 2 — Query
 
+**MVP hiện tại:** `POST /query`, xác thực Bearer bằng `TRAGE_QUERY_TOKEN` cho một project. Chạy `uv run --locked python -m trage.indexing migrate` trước. Gửi JSON có `question`, tùy chọn `trace_id`, `session_id` (UUID), `outcome`, `retrieval` (`keyword`/`vector`). Session giữ run đã chọn trong 30 phút. Để dùng vector, cài `--extra providers` và cấu hình Google; chỉ bật giải thích khi có `OPENROUTER_QUERY_MODEL` (model chat, không phải decision model). Nếu chat lỗi, trả bằng chứng với trạng thái `degraded`, không tạo kết luận.
+
+Sơ đồ và các ghi chú bên dưới mô tả luồng dự kiến; xem [nghiệm thu MVP](../../benchmark/MVP-ACCEPTANCE.md) để biết phần đã kiểm chứng và phần còn thiếu.
+
 [Trang chủ](../../README.vi.md) · [Kiến trúc](Trace-RAG-Architecture.vi.md) · [English](../en/Trace-RAG-QueryPhase.md)
 
 ```mermaid
