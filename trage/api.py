@@ -5,9 +5,12 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
+from trage.query import router
+
 LOCAL_DATABASE_URL = "postgresql://trage:trage-local@127.0.0.1:55433/trage"
 
 app = FastAPI(title="tRAGe")
+app.include_router(router)
 
 
 def database_url() -> str:
