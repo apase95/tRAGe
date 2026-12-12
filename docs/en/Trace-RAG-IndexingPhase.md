@@ -32,7 +32,7 @@ rm -f "$sample"
 
 ## Current adapter limits
 
-- Supports τ²-Bench Airline only. Compact metadata templates omit conversation and detailed signals such as retry chains and empty tool results. Token-based chunking and gold evidence labels are not implemented.
+- Supports τ²-Bench Airline only. Metadata chunks retain explicit empty results, allowlisted timeout/error codes, and retry counts for matching arguments after evidence of failure or emptiness. No signals are inferred from free text; arguments and fingerprints are never stored. Rerun `migrate`, `adapt`, and `ingest` to update existing runs. Independent gold evidence labels are not ready.
 - Streaming is per run; a single run is held in memory. No file checkpoints, queue, pipeline-managed retry/backoff, snapshot-based span deletion, or model cutover workflow. Retrieval must filter by embedding model.
 
 ## Input

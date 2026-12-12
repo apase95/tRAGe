@@ -84,6 +84,49 @@ def test_adapter_allowlist_relationships_and_namespace(tmp_path):
     assert first[4]["status"] == "error" and first[4]["tool"] == "search_direct_flight"
 
 
+def test_signal_extraction_retries_require_matching_arguments(tmp_path):
+    source = fixture_file(tmp_path)
+    raw = json.loads(source.read_text())
+
+    def call(identifier, args):
+        return {
+            "role": "assistant",
+            "tool_calls": [
+                {"id": identifier, "name": "search_direct_flight", "arguments": args}
+            ],
+        }
+
+    raw["simulations"][0]["messages"] = [
+        call("a", {"private": SECRET}),
+        {"role": "tool", "id": "a", "error": False, "content": "[]"},
+        call("b", {"private": SECRET}),
+        {"role": "tool", "id": "b", "error": True, "content": '{"code":"TIMEOUT"}'},
+        call("c", {"private": "new query"}),
+        {
+            "role": "tool",
+            "id": "c",
+            "error": True,
+            "content": "maybe timeout " + SECRET,
+        },
+        {"role": "tool", "id": "unmatched", "content": "null"},
+    ]
+    source.write_text(json.dumps(raw))
+    result = cli("adapt", source, "--source", "gpt-4.1")
+    records = [json.loads(line) for line in result.stdout.splitlines()]
+    calls = [r for r in records if r.get("kind") == "tool_call"]
+    results = [r for r in records if r.get("kind") == "tool_result"]
+    assert result.returncode == 0 and SECRET not in result.stdout + result.stderr
+    assert [r["retry_count"] for r in calls] == [0, 1, 0]
+    assert [r["result_signal"] for r in results] == [
+        "empty_result",
+        "timeout",
+        "unknown",
+        "unknown",
+    ]
+    assert [r["error_code"] for r in results] == [None, "TIMEOUT", None, None]
+    assert results[-1]["retry_count"] is None
+
+
 def test_invalid_simulation_is_safe_and_limit_is_enforced(tmp_path):
     path = fixture_file(tmp_path, broken=True)
     result = cli("adapt", path, "--source", "gpt-4.1")
@@ -311,7 +354,12 @@ def test_live_http_benchmark(query_http):
     client, _ = query_http
     path = Path(__file__).resolve().parents[1] / "benchmark" / "mvp-smoke.jsonl"
     cases = [json.loads(line) for line in path.read_text().splitlines()]
-    report = evaluate(client, cases)
+    report = evaluate(client, cases, concurrency=5)
+    assert all(
+        row["timings_ms"]["generation_ms"] == 0
+        for group in report
+        for row in group["cases"]
+    )
     assert all(
         group["correctness"] == 1 and group["http_error_rate"] == 0 for group in report
     )
@@ -345,7 +393,8 @@ def test_live_http_session_expiry(query_http):
 def test_live_http_invalid_citation_abstains(query_http):
     client, _ = query_http
     result = client.post(
-        "/query", json={"question": "search_direct_flight", "outcome": "failed"}
+        "/query",
+        json={"question": "search_direct_flight", "outcome": "failed", "explain": True},
     ).json()
     assert result["reason"] == "invalid_or_missing_citations"
     assert "claims" not in result
@@ -355,7 +404,8 @@ def test_live_http_invalid_citation_abstains(query_http):
 def test_live_http_chat_failure_preserves_evidence(query_http):
     client, _ = query_http
     response = client.post(
-        "/query", json={"question": "search_direct_flight", "outcome": "failed"}
+        "/query",
+        json={"question": "search_direct_flight", "outcome": "failed", "explain": True},
     )
     result = response.json()
     assert response.status_code == 200

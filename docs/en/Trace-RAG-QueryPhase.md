@@ -1,6 +1,6 @@
 # Phase 2 — Query
 
-**Current MVP:** `POST /query` uses `TRAGE_QUERY_TOKEN` as a single-project Bearer credential. Run `uv run --locked python -m trage.indexing migrate` first. Send JSON with `question` and optional `trace_id`, `session_id` (UUID), `outcome`, and `retrieval` (`keyword`/`vector`). Sessions retain the selected run for 30 minutes. Vector search requires `--extra providers` and Google configuration. Set `OPENROUTER_QUERY_MODEL` to a chat model (not a decision model) to enable explanations. If chat fails, `degraded` returns evidence without claims.
+**Current MVP:** `POST /query` uses `TRAGE_QUERY_TOKEN` as a single-project Bearer credential. Run `uv run --locked python -m trage.indexing migrate` first. Send JSON with `question` and optional `trace_id`, `session_id` (UUID), `outcome`, and `retrieval` (`keyword`/`vector`). Sessions retain the selected run for 30 minutes. Default retrieval is keyword and returns evidence without an LLM call. Send `retrieval: "vector"` with `--extra providers` and Google configured for vector search. Explanations require `explain: true` and `OPENROUTER_QUERY_MODEL` set to a chat model (not a decision model). If chat fails, `degraded` returns evidence without claims.
 
 The diagram and notes below describe the intended flow; see [MVP acceptance](../../benchmark/MVP-ACCEPTANCE.md) for verified behavior and gaps.
 

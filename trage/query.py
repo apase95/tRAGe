@@ -5,6 +5,7 @@ import hmac
 import math
 import os
 import re
+from time import perf_counter
 from typing import Annotated, Literal, TypedDict
 from uuid import UUID
 
@@ -23,7 +24,8 @@ class Question(BaseModel):
     trace_id: TraceId | None = None
     session_id: UUID | None = None
     outcome: Literal["passed", "failed", "unknown"] | None = None
-    retrieval: Literal["vector", "keyword"] = "vector"
+    retrieval: Literal["vector", "keyword"] = "keyword"
+    explain: bool = False
 
 
 class Claim(BaseModel):
@@ -118,14 +120,22 @@ def insufficient(reason):
 
 def evidence_spans(conn, trace, span_ids=None):
     return conn.execute(
-        """SELECT trace_id,span_id,kind,tool,status FROM spans WHERE trace_id=%s
+        """SELECT trace_id,span_id,kind,tool,status,result_signal,error_code,retry_count FROM spans WHERE trace_id=%s
            AND (%s::text[] IS NULL OR span_id=ANY(%s))
            ORDER BY sequence,split_part(span_id, ':', 2)::integer LIMIT 20""",
         (trace, span_ids, span_ids),
     ).fetchall()
 
 
-def execute(state, operation):
+def timed(timings, key, function, *args):
+    start = perf_counter()
+    try:
+        return function(*args)
+    finally:
+        timings[key] = round((perf_counter() - start) * 1000, 2)
+
+
+def execute(state, operation, timings):
     from trage.api import database_url
 
     req = state["request"]
@@ -207,7 +217,13 @@ def execute(state, operation):
                 "SELECT 1 FROM chunks WHERE embedding_model=%s LIMIT 1", (model,)
             ).fetchone():
                 return insufficient("empty_index")
-            vector = embed_question(mask_question(req.question), model)
+            vector = timed(
+                timings,
+                "embedding_ms",
+                embed_question,
+                mask_question(req.question),
+                model,
+            )
             if not vector or not all(math.isfinite(x) for x in vector):
                 raise ValueError("invalid query vector")
             literal = "[" + ",".join(map(str, vector)) + "]"
@@ -232,10 +248,10 @@ def execute(state, operation):
                 )
         if not evidence:
             return insufficient("no_matching_evidence")
-        if not os.getenv("OPENROUTER_QUERY_MODEL"):
+        if not req.explain or not os.getenv("OPENROUTER_QUERY_MODEL"):
             return {"status": "ok", "evidence": evidence, "claims": []}
         try:
-            generated = explain(evidence)
+            generated = timed(timings, "generation_ms", explain, evidence)
         except Exception:  # noqa: BLE001 — preserve validated evidence if generation fails
             return {
                 "status": "degraded",
@@ -256,7 +272,19 @@ def execute(state, operation):
 
 
 def node(operation):
-    return lambda state: {"result": {"route": operation, **execute(state, operation)}}
+    def run(state):
+        timings = {"embedding_ms": 0.0, "generation_ms": 0.0}
+        result = timed(timings, "node_ms", execute, state, operation, timings)
+        timings["db_and_local_ms"] = max(
+            0.0,
+            round(
+                timings["node_ms"] - timings["embedding_ms"] - timings["generation_ms"],
+                2,
+            ),
+        )
+        return {"result": {"route": operation, **result, "timings_ms": timings}}
+
+    return run
 
 
 def make_graph():

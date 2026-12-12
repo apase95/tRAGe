@@ -14,7 +14,7 @@ from pydantic import SecretStr
 from trage.api import database_url
 from trage.trace_adapter import Run, Span, adapt_one, digest, simulations
 
-CHUNKER_VERSION = 1
+CHUNKER_VERSION = 2
 MIGRATION = Path(__file__).resolve().parents[1] / "db" / "002_indexing.sql"
 
 
@@ -34,7 +34,21 @@ def chunks(run, spans):
         if span.kind not in {"tool_call", "tool_result"}:
             continue
         group = spans[max(0, i - 1) : i + 2]
-        body = "; ".join(f"{s.kind} {s.tool or ''} {s.status}".strip() for s in group)
+        body = "; ".join(
+            " ".join(
+                part
+                for part in (
+                    s.kind,
+                    s.tool,
+                    s.status,
+                    s.result_signal if s.result_signal != "unknown" else None,
+                    s.error_code,
+                    f"retry_count {s.retry_count}" if s.retry_count else None,
+                )
+                if part
+            )
+            for s in group
+        )
         yield f"span:{span.span_id}", [s.span_id for s in group], body
 
 
@@ -55,9 +69,11 @@ def index_run(conn, run, incoming, model, embed):
         )
         with conn.cursor() as cur:
             cur.executemany(
-                """INSERT INTO spans VALUES (%s,%s,%s,%s,%s,%s,%s)
+                """INSERT INTO spans (trace_id,span_id,sequence,started_at,kind,tool,status,result_signal,error_code,retry_count)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                 ON CONFLICT (trace_id,span_id) DO UPDATE SET sequence=excluded.sequence,
-                started_at=excluded.started_at, kind=excluded.kind, tool=excluded.tool, status=excluded.status""",
+                started_at=excluded.started_at, kind=excluded.kind, tool=excluded.tool, status=excluded.status,
+                result_signal=excluded.result_signal,error_code=excluded.error_code,retry_count=excluded.retry_count""",
                 [
                     (
                         s.trace_id,
@@ -67,6 +83,9 @@ def index_run(conn, run, incoming, model, embed):
                         s.kind,
                         s.tool,
                         s.status,
+                        s.result_signal,
+                        s.error_code,
+                        s.retry_count,
                     )
                     for s in incoming
                 ],
@@ -83,9 +102,12 @@ def index_run(conn, run, incoming, model, embed):
                 kind=k,
                 tool=n,
                 status=z,
+                result_signal=signal,
+                error_code=code,
+                retry_count=retries,
             )
-            for s, q, t, k, n, z in conn.execute(
-                """SELECT span_id,sequence,started_at,kind,tool,status FROM spans
+            for s, q, t, k, n, z, signal, code, retries in conn.execute(
+                """SELECT span_id,sequence,started_at,kind,tool,status,result_signal,error_code,retry_count FROM spans
                      WHERE trace_id=%s ORDER BY sequence, split_part(span_id, ':', 2)::integer, span_id""",
                 (run.trace_id,),
             )
@@ -210,6 +232,7 @@ def main(argv=None):
             with psycopg.connect(database_url()) as conn:
                 conn.execute(MIGRATION.read_text())
                 conn.execute(MIGRATION.with_name("003_query.sql").read_text())
+                conn.execute(MIGRATION.with_name("004_debug_signals.sql").read_text())
             return 0
         model = os.getenv("GOOGLE_EMBEDDING_MODEL", "gemini-embedding-001")
         embed = google_embedder(model)

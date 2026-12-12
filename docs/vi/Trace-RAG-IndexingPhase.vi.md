@@ -32,7 +32,7 @@ rm -f "$sample"
 
 ## Giới hạn của adapter hiện tại
 
-- Mới hỗ trợ τ²-Bench Airline. Chunk dùng mẫu metadata nhỏ thay cho đoạn hội thoại, nên mất nội dung cần cho debug chi tiết như chuỗi retry, tool trả rỗng hoặc lập luận trong response. Chưa có phân đoạn theo số token hay nhãn span cho benchmark.
+- Mới hỗ trợ τ²-Bench Airline. Chunk dùng metadata; chỉ giữ dấu hiệu tool trả rỗng, mã timeout/lỗi trong allowlist và số retry khi đối số trùng khớp sau kết quả lỗi hoặc rỗng. Không suy diễn tín hiệu từ câu chữ tự do; không lưu đối số hay fingerprint. Chạy lại `migrate`, `adapt`, `ingest` để cập nhật dữ liệu đã index. Chưa có gold set độc lập.
 - Đọc streaming theo run, nhưng vẫn giữ một run trong RAM. Chưa có checkpoint theo file, queue, retry/backoff do pipeline quản lý, xóa span theo snapshot hay quy trình chuyển index giữa các model. Vector giữ chung bảng; khi truy xuất phải lọc đúng embedding model.
 
 ## Đầu vào
