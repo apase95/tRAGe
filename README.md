@@ -9,7 +9,19 @@
 - **Compare:** “What changed between agent versions on the same task?”
 - **Count exactly:** “How many runs timed out last week?” — answered with SQL, not an LLM.
 
-**Status:** MVP design. No runnable release, setup instructions, or benchmark results yet.
+**Status:** The local API and database foundation is available. Trace indexing, query routing, and benchmark results are not ready yet.
+
+## Run locally
+
+```bash
+uv sync --locked --python 3.12
+docker compose up -d --wait db
+uv run --locked uvicorn trage.api:app
+```
+
+- `GET /healthz` checks the API; `GET /readyz` checks PostgreSQL and pgvector. The Compose DB listens on `127.0.0.1:55433`.
+- `uv run --locked pytest -q` runs without provider credentials. Add `TRAGE_TEST_DB=1` to include the local pgvector test.
+- For a live provider smoke test, put the keys and model IDs from `.env.example` in `.env`, then run `uv run --locked --extra providers python -m trage.smoke_providers`. It sends synthetic input only. The decision check uses OpenRouter Decisions (`noul`, `choice`, `score`). Set `OPENROUTER_SMOKE_MODEL` to additionally check a separate chat model for structured answers.
 
 ## Read next
 

@@ -9,7 +9,19 @@
 - **So sánh:** “Cùng tác vụ, phiên bản mới khác bản cũ ở đâu?”
 - **Đếm chính xác:** “Tuần trước có bao nhiêu run timeout?” — dùng SQL, không dùng LLM.
 
-**Trạng thái:** Thiết kế MVP. Chưa có bản chạy, hướng dẫn cài đặt hay kết quả benchmark công bố.
+**Trạng thái:** Nền API và DB local đã chạy được. Chưa có pipeline indexing, định tuyến truy vấn hay kết quả benchmark.
+
+## Chạy local
+
+```bash
+uv sync --locked --python 3.12
+docker compose up -d --wait db
+uv run --locked uvicorn trage.api:app
+```
+
+- `GET /healthz` kiểm tra API; `GET /readyz` kiểm tra PostgreSQL và pgvector. DB Compose nghe trên `127.0.0.1:55433`.
+- `uv run --locked pytest -q` chạy không cần key. Thêm `TRAGE_TEST_DB=1` để chạy cả test pgvector local.
+- Để smoke test provider, đặt key và model ID theo `.env.example` vào `.env`, rồi chạy `uv run --locked --extra providers python -m trage.smoke_providers`. Lệnh chỉ gửi dữ liệu giả. Decision test dùng OpenRouter Decisions (`noul`, `choice`, `score`). Đặt `OPENROUTER_SMOKE_MODEL` để chạy thêm test structured output cho model chat riêng.
 
 ## Đọc tiếp
 
