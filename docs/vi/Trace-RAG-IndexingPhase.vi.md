@@ -1,0 +1,38 @@
+# Phase 1 — Indexing
+
+[Trang chủ](../../README.vi.md) · [Kiến trúc](Trace-RAG-Architecture.vi.md) · [English](../en/Trace-RAG-IndexingPhase.md)
+
+```mermaid
+flowchart TD
+    A([Trace JSONL đã lọc ở nguồn]) --> B[Kiểm schema và che secret]
+    B --> C[Lưu run và span vào PostgreSQL]
+    C --> D[Tạo chunk theo run và nhóm span]
+    D --> E[LangChain tạo embedding theo batch]
+    E --> F[(Lưu chunk và vector trong pgvector)]
+    classDef focus fill:#f6e7e1,stroke:#bf4520,color:#2d3142
+    class D focus
+```
+
+## Đầu vào
+
+- Thu JSONL từ wrapper quanh model/tool; mỗi dòng là một `run` hoặc `span`. Không thu suy luận nội bộ của model. Có thể thêm adapter Langfuse hoặc OpenTelemetry sau.
+- **Run:** `trace_id`, `task_id`, phiên bản agent, timestamp, outcome và kết quả kiểm chứng. Ghi rõ `unknown` nếu chưa kiểm chứng.
+- **Span:** `span_id`, parent, sequence, thời gian, tên model/tool, thời lượng, trạng thái, retry và input/output đã lọc.
+
+```jsonl
+{"schema_version":1,"type":"run","trace_id":"r42","task_id":"t17","agent_version":"v2","outcome":"failed","verification":{"status":"verified","reason":"Thiếu dẫn nguồn"}}
+{"schema_version":1,"type":"span","trace_id":"r42","span_id":"s03","sequence":3,"kind":"tool","name":"search_docs","duration_ms":183,"status":"ok","output_summary":"0 kết quả"}
+```
+
+## Tạo và lưu index
+
+- Đọc từng dòng; chuẩn hóa timestamp sang UTC và validate schema, ID, enum, kích thước. Che secret/PII trước khi lưu hoặc gọi provider. Cách ly bản ghi sai bằng ID và lý do; không log payload thô.
+- Chỉ index run đã kết thúc. Tạo một `run_summary` theo template, thêm `span_group` cho lỗi, timeout, retry, kết quả rỗng hoặc bước quyết định. Thử 250–500 token/chunk, ưu tiên ranh giới span; đánh dấu output đã cắt.
+- Embed nội dung mô tả tác vụ, tool và triệu chứng. Giữ ID, thời gian và phiên bản ở metadata. Lưu `chunk_id`, `trace_id`, danh sách span, hash văn bản, model và phiên bản chunker cùng vector.
+- Dùng ID ổn định và hash để chỉ embed chunk mới hoặc đổi nội dung. Cập nhật metadata dù text giữ nguyên; thay tập chunk của một run trong một transaction và xóa chunk cũ.
+
+## Khi batch quá lớn
+
+- Đọc streaming, checkpoint theo batch/cursor, commit theo nhóm nhỏ, retry có backoff. Span đến muộn chỉ làm mới run liên quan. Đo backlog và độ trễ lên index.
+- Gộp log lặp và retry; không embed heartbeat hoặc payload nhị phân. Giữ lỗi hiếm và mẫu thành công đối chứng. Không sampling dữ liệu dùng để đếm chính xác. Áp dụng retention và xóa cả chunk dẫn xuất.
+- Đổi embedding model thì tạo index song song và kiểm tra trước khi chuyển; không trộn vector từ hai model.
