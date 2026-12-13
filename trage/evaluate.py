@@ -17,6 +17,21 @@ def percentile(values, rank):
     return sorted(values)[math.ceil(rank * len(values)) - 1] if values else None
 
 
+def matches(actual, expected):
+    if isinstance(expected, dict):
+        return isinstance(actual, dict) and all(
+            key in actual and matches(actual[key], value)
+            for key, value in expected.items()
+        )
+    if isinstance(expected, list):
+        return (
+            isinstance(actual, list)
+            and len(actual) == len(expected)
+            and all(matches(a, e) for a, e in zip(actual, expected, strict=True))
+        )
+    return actual == expected
+
+
 def measure(client, case, mode):
     start = perf_counter()
     status = 0
@@ -29,19 +44,21 @@ def measure(client, case, mode):
     elapsed = (perf_counter() - start) * 1000
     gold = {tuple(item) for item in case.get("gold_spans", [])}
     evidence = result.get("evidence", [])[:5]
-    found = {
-        (item.get("trace_id"), span)
+    hits = [
+        {(item.get("trace_id"), span) for span in item.get("span_ids", [])}
         for item in evidence
-        for span in item.get("span_ids", [])
-    }
+    ]
+    found = set().union(*hits)
+    first_rank = next((rank for rank, item in enumerate(hits, 1) if item & gold), None)
     ids = {item.get("id") for item in evidence}
     claims = result.get("claims", [])
     return {
         "id": case["id"],
         "http_status": status,
         "ms": round(elapsed, 2),
-        "correct": status == 200
-        and all(result.get(k) == v for k, v in case["expected"].items()),
+        "correct": status == 200 and matches(result, case["expected"]),
+        "hit_at_5": bool(gold & found) if gold else None,
+        "rr_at_5": ((1 / first_rank) if first_rank else 0.0) if gold else None,
         "recall_at_5": len(found & gold) / len(gold) if gold else None,
         "citation_ids_valid": all(set(c["evidence_ids"]) <= ids for c in claims)
         if claims
@@ -50,13 +67,13 @@ def measure(client, case, mode):
     }
 
 
-def evaluate(client, cases, concurrency=1):
+def evaluate(client, cases, concurrency=1, *, semantic_modes=("keyword", "vector")):
     groups = defaultdict(list)
     work = [
         (case, mode)
         for case in cases
         for mode in (
-            ("keyword", "vector")
+            semantic_modes
             if case.get("gold_spans")
             else (case["request"].get("retrieval", "keyword"),)
         )
@@ -80,6 +97,13 @@ def evaluate(client, cases, concurrency=1):
                 "http_error_rate": sum(r["http_status"] != 200 for r in rows)
                 / len(rows),
                 "recall_at_5": sum(recall) / len(recall) if recall else None,
+                "hit_at_5": sum(value > 0 for value in recall) / len(recall)
+                if recall
+                else None,
+                "mrr_at_5": sum(r["rr_at_5"] for r in rows if r["rr_at_5"] is not None)
+                / len(recall)
+                if recall
+                else None,
                 "p50_ms": percentile(times, 0.5),
                 "p95_ms": percentile(times, 0.95),
                 "stage_p95_ms": {
