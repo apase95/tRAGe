@@ -352,6 +352,20 @@ def query_http(tmp_path, db_env, request):
                         },
                     ]
                 )
+        if getattr(request, "param", 0) == 5 and prefix == "a":
+            records.append(
+                {
+                    "schema_version": 1,
+                    "type": "span",
+                    "trace_id": trace,
+                    "span_id": "1:0",
+                    "sequence": 1,
+                    "kind": "tool_result",
+                    "tool": "calculate",
+                    "status": "ok",
+                    "result_signal": "unknown",
+                }
+            )
     path = tmp_path / "seed.jsonl"
     path.write_text("\n".join(map(json.dumps, records)))
     assert (
@@ -564,6 +578,93 @@ def test_live_http_pages_long_runs_and_filters_real_tool_errors(query_http):
         s["retry_after"] == "empty_result"
         for row in retries["evidence"]
         for s in row["spans"]
+    )
+
+
+def test_live_http_listing_paginates_distinct_spans_without_providers(query_http):
+    client, _ = query_http
+    query = {
+        "question": "List tool results",
+        "explain": True,
+        "listing": {"status": "ok", "limit": 1},
+    }
+    first = client.post("/query", json=query).json()
+    second = client.post(
+        "/query",
+        json={
+            **query,
+            "listing": {**query["listing"], "offset": first["page"]["next_offset"]},
+        },
+    ).json()
+    assert first["page"]["next_offset"] == 1 and second["page"]["next_offset"] is None
+    assert [p["evidence"][0]["trace_id"] for p in (first, second)] == [
+        "a" * 64,
+        "b" * 64,
+    ]
+    assert all(
+        p["timings_ms"]["embedding_ms"] == p["timings_ms"]["generation_ms"] == 0
+        for p in (first, second)
+    )
+
+
+def test_live_http_listing_reports_filtered_total_even_on_empty_page(query_http):
+    client, _ = query_http
+    payload = {
+        "question": "Liệt kê kết quả",
+        "listing": {"status": "ok", "offset": 5, "limit": 1, "include_total": True},
+    }
+    response = client.post("/query", json=payload)
+    assert response.status_code == 200
+    assert response.json()["evidence"] == []
+    assert response.json()["page"] == {
+        "offset": 5,
+        "limit": 1,
+        "next_offset": None,
+        "total_matches": 2,
+    }
+
+
+def test_live_http_listing_requires_a_filter(query_http):
+    client, _ = query_http
+    response = client.post("/query", json={"question": "List tools", "listing": {}})
+    assert response.status_code == 200
+    assert response.json()["reason"] == "listing_filter_required"
+
+
+def test_live_http_keyword_abstains_when_only_generic_terms_match(query_http):
+    client, _ = query_http
+    response = client.post(
+        "/query",
+        json={
+            "question": "Show an assistant tool result about a passport",
+            "explain": True,
+        },
+    )
+    result = response.json()
+    assert response.status_code == 200
+    assert (
+        result["status"] == "insufficient_evidence"
+        and result["reason"] == "unsupported_keyword_intent"
+    )
+    assert "evidence" not in result and result["timings_ms"]["generation_ms"] == 0
+
+
+@pytest.mark.parametrize("query_http", [5], indirect=True)
+def test_live_http_empty_calculation_does_not_match_ordinary_result(query_http):
+    client, _ = query_http
+    control = client.post(
+        "/query", json={"question": "Agent gọi công cụ tính toán ở lần chạy nào?"}
+    )
+    empty = client.post(
+        "/query", json={"question": "Tìm kết quả trả rỗng khi gọi lệnh tính toán."}
+    )
+    assert control.status_code == empty.status_code == 200
+    assert any(
+        s["tool"] == "calculate" for e in control.json()["evidence"] for s in e["spans"]
+    )
+    assert empty.json()["status"] == "insufficient_evidence"
+    assert empty.json()["reason"] == "no_matching_evidence" and not empty.json().get(
+        "evidence"
     )
 
 

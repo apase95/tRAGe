@@ -14,14 +14,35 @@ import psycopg
 from fastapi import APIRouter, Header, HTTPException
 from langgraph.graph import END, START, StateGraph
 from psycopg.rows import dict_row
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 from trage.google_embeddings import google_embeddings
 from trage.retrieval import diagnostic_hints, diverse_chunks, hints
+from trage.trace_adapter import ERROR_CODES, TOOLS
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 TraceId = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
+
+
+class Listing(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    tool: str | None = None
+    status: Literal["ok", "error", "observed"] | None = None
+    signal: Literal["empty_result", "timeout", "unknown"] | None = None
+    error_code: str | None = None
+    retry_after: Literal["empty_result", "error", "timeout"] | None = None
+    offset: int = Field(default=0, ge=0, le=1_000_000)
+    limit: int = Field(default=25, ge=1, le=100)
+    include_total: bool = False
+
+    @field_validator("tool", "error_code")
+    @classmethod
+    def known_value(cls, value, info):
+        allowed = TOOLS if info.field_name == "tool" else ERROR_CODES
+        if value is not None and value not in allowed:
+            raise ValueError("value is not allowlisted")
+        return value
 
 
 class Question(BaseModel):
@@ -31,6 +52,7 @@ class Question(BaseModel):
     outcome: Literal["passed", "failed", "unknown"] | None = None
     retrieval: Literal["vector", "keyword"] = "keyword"
     explain: bool = False
+    listing: Listing | None = None
     span_offset: int = Field(default=0, ge=0, le=1_000_000)
     span_limit: int = Field(default=20, ge=1, le=100)
 
@@ -53,9 +75,17 @@ def embed_question(question, model):
 
 
 def mask_question(question):
-    for name in ("GOOGLE_API_KEY", "OPENROUTER_API_KEY", "TRAGE_QUERY_TOKEN"):
+    for name in (
+        "GOOGLE_API_KEY",
+        "OPENROUTER_API_KEY",
+        "TRAGE_QUERY_TOKEN",
+        "DATABASE_URL",
+    ):
         if value := os.getenv(name):
             question = question.replace(value, "[secret]")
+    question = re.sub(
+        r"(?i)\b(postgres(?:ql)?://)[^\s/@]+@", r"\1[credentials]@", question
+    )
     question = re.sub(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", "[email]", question)
     return re.sub(r"(?i)\bbearer\s+[\w.+/=-]+|\bsk-[\w-]{12,}", "[secret]", question)
 
@@ -93,6 +123,8 @@ class State(TypedDict, total=False):
 
 def route(state):
     req = state["request"]
+    if req.listing is not None:
+        return "list"
     q = req.question.casefold()
     if re.search(r"\bcount\b|how many|bao nhiêu|\bđếm\b", q):
         return "count"
@@ -151,6 +183,53 @@ def span_page(conn, trace, request):
     }
 
 
+def list_evidence(conn, req):
+    listing = req.listing
+    if not any(
+        (
+            req.trace_id,
+            req.outcome,
+            listing.tool,
+            listing.status,
+            listing.signal,
+            listing.error_code,
+            listing.retry_after,
+        )
+    ):
+        return insufficient("listing_filter_required")
+    filters = {"trace": req.trace_id, "outcome": req.outcome, **listing.model_dump()}
+    scope = """FROM spans s JOIN runs r USING (trace_id)
+        WHERE r.finished_at IS NOT NULL AND s.kind IN ('tool_call','tool_result')
+          AND (%(trace)s::text IS NULL OR s.trace_id=%(trace)s)
+          AND (%(outcome)s::text IS NULL OR r.outcome=%(outcome)s)
+          AND (%(tool)s::text IS NULL OR s.tool=%(tool)s)
+          AND (%(status)s::text IS NULL OR s.status=%(status)s)
+          AND (%(signal)s::text IS NULL OR s.result_signal=%(signal)s)
+          AND (%(error_code)s::text IS NULL OR s.error_code=%(error_code)s)
+          AND (%(retry_after)s::text IS NULL OR (s.kind='tool_call' AND s.retry_after=%(retry_after)s))"""
+    if listing.include_total:
+        # Count and page must describe the same PostgreSQL snapshot within this request.
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    rows = conn.execute(
+        "SELECT s.trace_id,s.span_id,s.kind,s.tool,s.status,s.result_signal,s.error_code,s.retry_count,s.retry_after "
+        + scope
+        + """ ORDER BY s.trace_id,s.sequence,split_part(s.span_id, ':', 2)::integer,s.span_id
+        LIMIT %(fetch)s OFFSET %(offset)s""",
+        {**filters, "fetch": listing.limit + 1},
+    ).fetchall()
+    next_offset = listing.offset + listing.limit if len(rows) > listing.limit else None
+    page = {
+        "offset": listing.offset,
+        "limit": listing.limit,
+        "next_offset": next_offset,
+    }
+    if listing.include_total:
+        page["total_matches"] = conn.execute(
+            "SELECT count(*) AS total " + scope, filters
+        ).fetchone()["total"]
+    return {"status": "ok", "evidence": rows[: listing.limit], "page": page}
+
+
 def timed(timings, key, function, *args):
     start = perf_counter()
     try:
@@ -166,6 +245,8 @@ def execute(state, operation, timings):
     with psycopg.connect(
         database_url(), row_factory=dict_row, connect_timeout=2
     ) as conn:
+        if operation == "list":
+            return list_evidence(conn, req)
         if operation == "count":
             q = req.question.casefold()
             # Counts only cover fields and scope explicitly supported by this release.
@@ -270,15 +351,10 @@ def execute(state, operation, timings):
                         code,
                     ),
                 ).fetchall()
-            elif words:
-                query = " | ".join(words)
-                rows = conn.execute(
-                    select
-                    + " AND to_tsvector('simple',c.body) @@ to_tsquery('simple',%s) ORDER BY ts_rank(to_tsvector('simple',c.body),to_tsquery('simple',%s)) DESC,c.trace_id,c.chunk_id LIMIT 30",
-                    (*filters, query, query),
-                ).fetchall()
             else:
-                rows = []
+                # Airline chunks have no free-text payload. A hit on generic metadata
+                # (e.g. 'booking' or 'assistant') is not evidence of an unknown intent.
+                return insufficient("unsupported_keyword_intent")
         else:
             if not conn.execute(
                 "SELECT 1 FROM chunks WHERE embedding_model=%s LIMIT 1", (model,)
@@ -365,7 +441,9 @@ def node(operation):
 
 def make_graph():
     graph = StateGraph(State)
-    operations = {name: name for name in ("count", "lookup", "compare", "similar")}
+    operations = {
+        name: name for name in ("count", "lookup", "compare", "similar", "list")
+    }
     for operation in operations:
         graph.add_node(operation, node(operation))
         graph.add_edge(operation, END)

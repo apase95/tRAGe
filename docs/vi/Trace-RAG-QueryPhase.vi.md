@@ -4,6 +4,10 @@
 
 Lookup và compare nhận `span_offset` (mặc định 0) và `span_limit` (mặc định 20, tối đa 100 cho mỗi run). Đọc `evidence_pages[].next_offset` để lấy trang sau; `null` nghĩa là hết span của run đó. Keyword lọc theo lỗi tool, mã lỗi, kết quả rỗng và retry khi nhận diện được điều kiện tường minh.
 
+Để liệt kê đầy đủ theo bộ lọc, gửi `{"question":"Liệt kê lỗi tool","listing":{"status":"error","limit":25}}`, sau đó giữ nguyên filter và đặt `listing.offset` bằng `page.next_offset`. `null` nghĩa là hết trang. Thêm `listing.include_total: true` ở trang đầu để nhận `page.total_matches` và dự trù số trang; kể cả trang trống vẫn trả tổng số khớp. Nhánh này chỉ dùng SQL, kiểm giá trị thuộc allowlist và yêu cầu ít nhất một filter hoặc phạm vi trace/outcome. Không cập nhật corpus giữa các lượt nếu cần kết quả audit nhất quán.
+
+Keyword chỉ truy xuất khi nhận diện được tool hoặc tín hiệu chẩn đoán từ câu hỏi. Nếu chỉ khớp các từ chung như `booking` hay `tool`, API trả `insufficient_evidence` với lý do `unsupported_keyword_intent`; không tự gọi vector hoặc chat.
+
 Sơ đồ và các ghi chú bên dưới mô tả luồng dự kiến; xem [nghiệm thu MVP](../../benchmark/MVP-ACCEPTANCE.md) để biết phần đã kiểm chứng và phần còn thiếu.
 
 [Trang chủ](../../README.vi.md) · [Kiến trúc](Trace-RAG-Architecture.vi.md) · [English](../en/Trace-RAG-QueryPhase.md)
