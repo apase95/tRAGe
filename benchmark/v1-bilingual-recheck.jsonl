@@ -1,0 +1,20 @@
+{"id":"recheck-01","question":"Cho mình ví dụ bot dò vé máy bay thẳng mà bị trả về rỗng.","tool":"search_direct_flight","signal":"empty_result","outcome":"failed"}
+{"id":"recheck-02","question":"Có trace nào đã tìm được hành trình với một điểm dừng?","tool":"search_onestop_flight","outcome":"passed"}
+{"id":"recheck-03","question":"Cho tôi xem lần chạy kiểm tra chuyến bay có bị trễ.","tool":"get_flight_status","outcome":"passed"}
+{"id":"recheck-04","question":"Lấy một trace mà trợ lý từng xem thông tin của hành khách.","tool":"get_user_details","outcome":"failed"}
+{"id":"recheck-05","question":"Một trường hợp agent mở chi tiết của mã đặt chỗ.","tool":"get_reservation_details","outcome":"passed"}
+{"id":"recheck-06","question":"Tìm ca thêm một kiện ký gửi vào vé cũ.","tool":"update_reservation_baggages","outcome":"passed"}
+{"id":"recheck-07","question":"Tôi muốn minh họa thao tác đổi ngày bay.","tool":"update_reservation_flights","outcome":"failed"}
+{"id":"recheck-08","question":"Tìm một lần tổng đài được nối máy cho khách.","tool":"transfer_to_human_agents","outcome":"failed"}
+{"id":"recheck-09","question":"Cho một ví dụ tính tổng tiền phát sinh.","tool":"calculate","outcome":"passed"}
+{"id":"recheck-10","question":"Tìm ca sửa tên của người đứng trên vé.","tool":"update_reservation_passengers","outcome":"passed"}
+{"id":"recheck-11","question":"Show a trace that voided the passenger reservation.","tool":"cancel_reservation","outcome":"passed"}
+{"id":"recheck-12","question":"Give me a run where it made a booking for the customer.","tool":"book_reservation","outcome":"passed"}
+{"id":"recheck-13","question":"Show a run that issued the traveler a credit voucher.","tool":"send_certificate","outcome":"passed"}
+{"id":"recheck-14","question":"Get evidence of the assistant fixing passenger names.","tool":"update_reservation_passengers","outcome":"passed"}
+{"id":"recheck-15","question":"Show where the agent opened an existing booking.","tool":"get_reservation_details","outcome":"failed"}
+{"id":"recheck-16","question":"Show an option search for a connecting flight.","tool":"search_onestop_flight","outcome":"failed"}
+{"id":"recheck-17","question":"Which agent trace checked the departure status?","tool":"get_flight_status","outcome":"failed"}
+{"id":"recheck-18","question":"Show where an itinerary was modified after the booking.","tool":"update_reservation_flights","outcome":"passed"}
+{"id":"recheck-19","question":"Find a run where the AI turned the conversation over to an operator.","tool":"transfer_to_human_agents","outcome":"failed"}
+{"id":"recheck-20","question":"Show an unsuccessful agent run that searched for a flight without a connection.","tool":"search_direct_flight","outcome":"failed"}
