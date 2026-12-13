@@ -415,6 +415,26 @@ def test_live_http_chat_failure_preserves_evidence(query_http):
     assert result["evidence"] and result["claims"] == []
 
 
+def test_live_http_keyword_maps_natural_language_to_tool_evidence(query_http):
+    client, _ = query_http
+    response = client.post(
+        "/query",
+        json={
+            "question": "Find a run that looked for a nonstop flight",
+            "outcome": "failed",
+        },
+    )
+    result = response.json()
+    assert response.status_code == 200 and result["status"] == "ok"
+    assert (
+        result["timings_ms"]["embedding_ms"]
+        == result["timings_ms"]["generation_ms"]
+        == 0
+    )
+    assert {item["trace_id"] for item in result["evidence"]} == {"a" * 64}
+    assert result["evidence"][0]["spans"][0]["tool"] == "search_direct_flight"
+
+
 def test_live_http_rejects_revoked_token(query_http):
     client, _ = query_http
     result = client.post(

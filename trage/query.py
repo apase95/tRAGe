@@ -15,6 +15,8 @@ from langgraph.graph import END, START, StateGraph
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field, SecretStr
 
+from trage.retrieval import diverse_chunks, hints
+
 router = APIRouter()
 TraceId = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
@@ -207,11 +209,26 @@ def execute(state, operation, timings):
         select = """SELECT c.trace_id,c.chunk_id,c.span_ids,c.body FROM chunks c JOIN runs r USING (trace_id)
             WHERE c.embedding_model=%s AND r.finished_at IS NOT NULL AND (%s::text IS NULL OR r.outcome=%s)"""
         if req.retrieval == "keyword":
-            rows = conn.execute(
-                select
-                + " AND to_tsvector('simple',c.body) @@ plainto_tsquery('simple',%s) ORDER BY ts_rank(to_tsvector('simple',c.body),plainto_tsquery('simple',%s)) DESC,c.trace_id,c.chunk_id LIMIT 5",
-                (*filters, req.question, req.question),
-            ).fetchall()
+            tools, signal, words = hints(req.question)
+            if tools or signal:
+                rows = conn.execute(
+                    select
+                    + """ AND EXISTS (
+                       SELECT 1 FROM spans s WHERE s.trace_id=c.trace_id AND c.chunk_id='span:'||s.span_id
+                       AND s.kind='tool_result' AND (%s::text[]='{}' OR s.tool=ANY(%s))
+                       AND (%s::text IS NULL OR s.result_signal=%s)
+                    ) ORDER BY c.trace_id,c.chunk_id LIMIT 30""",
+                    (*filters, tools, tools, signal, signal),
+                ).fetchall()
+            elif words:
+                query = " | ".join(words)
+                rows = conn.execute(
+                    select
+                    + " AND to_tsvector('simple',c.body) @@ to_tsquery('simple',%s) ORDER BY ts_rank(to_tsvector('simple',c.body),to_tsquery('simple',%s)) DESC,c.trace_id,c.chunk_id LIMIT 30",
+                    (*filters, query, query),
+                ).fetchall()
+            else:
+                rows = []
         else:
             if not conn.execute(
                 "SELECT 1 FROM chunks WHERE embedding_model=%s LIMIT 1", (model,)
@@ -235,7 +252,8 @@ def execute(state, operation, timings):
         if not rows:
             return insufficient("no_matching_evidence")
         evidence = []
-        for i, row in enumerate(rows, 1):
+        selected = diverse_chunks(rows) if req.retrieval == "keyword" else rows
+        for i, row in enumerate(selected, 1):
             spans = evidence_spans(conn, row["trace_id"], row["span_ids"][:20])
             if spans:
                 evidence.append(
