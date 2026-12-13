@@ -32,8 +32,9 @@ rm -f "$sample"
 
 ## Giới hạn của adapter hiện tại
 
-- Mới hỗ trợ τ²-Bench Airline. Chunk dùng mẫu metadata nhỏ thay cho đoạn hội thoại, nên mất nội dung cần cho debug chi tiết như chuỗi retry, tool trả rỗng hoặc lập luận trong response. Chưa có phân đoạn theo số token hay nhãn span cho benchmark.
-- Đọc streaming theo run, nhưng vẫn giữ một run trong RAM. Chưa có checkpoint theo file, queue, retry/backoff do pipeline quản lý, xóa span theo snapshot hay quy trình chuyển index giữa các model. Vector giữ chung bảng; khi truy xuất phải lọc đúng embedding model.
+- Mới hỗ trợ τ²-Bench Airline. Giữ tín hiệu tường minh, lý do retry và mã lỗi thuộc allowlist khi khớp mẫu văn bản hẹp. Không lưu đối số, fingerprint hay nội dung lỗi gốc. Chạy lại `migrate`, `adapt`, `ingest` để bổ sung trường mới và cập nhật chunk thay đổi.
+- Cache embedding chéo run theo hash nội dung và model. Chỉ khởi tạo Google khi thiếu vector; giới hạn theo số văn bản (`GOOGLE_EMBED_TEXTS_PER_MINUTE`, mặc định 60 mỗi tiến trình), timeout SDK 20 giây và thử lại tối đa hai lần với 429/5xx nhận diện được. Đây không phải limiter dùng chung hay hạn mức ngày; tránh chạy nhiều ingester song song cùng key.
+- Đọc streaming theo run, vẫn giữ một run trong RAM. Chưa có checkpoint theo file, queue, xóa span theo snapshot, quy trình đổi model hay gold set độc lập.
 
 ## Đầu vào
 

@@ -1,0 +1,9 @@
+{"question":"Tìm một lần tổng đài được nối máy cho khách.","tool":"transfer_to_human_agents"}
+{"question":"Tìm ca sửa tên của người đứng trên vé.","tool":"update_reservation_passengers"}
+{"question":"Show a trace that voided the passenger reservation.","tool":"cancel_reservation"}
+{"question":"Give me a run where it made a booking for the customer.","tool":"book_reservation"}
+{"question":"Show where an itinerary was modified after the booking.","tool":"update_reservation_flights"}
+{"question":"Find a run where the AI turned the conversation over to an operator.","tool":"transfer_to_human_agents"}
+{"question":"Show a booking-related tool in that workflow.","tool":null}
+{"question":"Mở một ví dụ có assistant và tool result.","tool":null}
+{"question":"Show where a reservation already on file was inspected.","tool":"get_reservation_details"}

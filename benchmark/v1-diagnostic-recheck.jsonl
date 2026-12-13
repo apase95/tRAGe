@@ -1,0 +1,12 @@
+{"id":"NEW-01","question":"Find a trace that requested the operational status of a flight.","tool":"get_flight_status","outcome":"passed"}
+{"id":"NEW-02","question":"Show a call that checked the flight’s operational status.","tool":"get_flight_status","outcome":"failed"}
+{"id":"NEW-03","question":"Cho xem một lượt agent kiểm tra tình trạng chuyến bay.","tool":"get_flight_status","outcome":"passed"}
+{"id":"NEW-04","question":"Find a tool result from issuing a certificate.","tool":"send_certificate","outcome":"passed"}
+{"id":"NEW-05","question":"Find a trace where a certificate was issued by a tool.","tool":"send_certificate","outcome":"passed"}
+{"id":"NEW-06","question":"Tìm công cụ phát hành chứng nhận đã được gọi.","tool":"send_certificate","outcome":"passed"}
+{"id":"NEW-07","question":"Tìm lần chuyến bay thẳng có kết quả được trả về rỗng.","tool":"search_direct_flight","signal":"empty_result","outcome":"passed"}
+{"id":"NEW-08","question":"Cho xem agent gọi công cụ tính toán trong một run thành công.","tool":"calculate","outcome":"passed"}
+{"id":"NEW-N1","question":"Có lần nào phép tính trả kết quả rỗng?","tool":"calculate","signal":"empty_result","reason":"no_matching_evidence"}
+{"id":"NEW-N2","question":"Tìm lần công cụ tính toán có kết quả được trả về rỗng.","tool":"calculate","signal":"empty_result","reason":"no_matching_evidence"}
+{"id":"NEW-N3","question":"Where did the calculation tool return an empty result?","tool":"calculate","signal":"empty_result","reason":"no_matching_evidence"}
+{"id":"NEW-N4","question":"Show evidence that a bank approved a compensation insurance claim.","reason":"unsupported_keyword_intent"}

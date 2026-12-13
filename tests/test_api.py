@@ -5,8 +5,18 @@ import pytest
 from fastapi.testclient import TestClient
 
 from trage.api import app, database_url
+from trage.query import mask_question
 
 client = TestClient(app)
+
+
+def test_embedding_question_masks_database_credentials(monkeypatch):
+    configured = "postgresql://dev:secret-value@127.0.0.1:5432/app"
+    monkeypatch.setenv("DATABASE_URL", configured)
+    question = f"Debug {configured} and postgres://backup:another-secret@db.local/app"
+    masked = mask_question(question)
+    assert "secret-value" not in masked and "another-secret" not in masked
+    assert "[secret]" in masked and "postgres://[credentials]@db.local/app" in masked
 
 
 def test_health_does_not_need_database(monkeypatch):

@@ -1,0 +1,8 @@
+{"id":"unknown-01","family":"unknown_keyword","request":{"question":"Is there evidence that the assistant disclosed a refund timeline?"},"expected":{"route":"similar","status":"insufficient_evidence"}}
+{"id":"unknown-02","family":"unknown_keyword","request":{"question":"Show me an assistant tool result related to insurance eligibility."},"expected":{"route":"similar","status":"insufficient_evidence"}}
+{"id":"unknown-03","family":"unknown_keyword","request":{"question":"Có dấu hiệu bot kiểm tra quyền xem hộ chiếu không?"},"expected":{"route":"similar","status":"insufficient_evidence"}}
+{"id":"unknown-04","family":"unknown_keyword","request":{"question":"Find a booking whose payment was settled with loyalty points."},"expected":{"route":"similar","status":"insufficient_evidence"}}
+{"id":"unknown-05","family":"unknown_keyword","request":{"question":"Mở một ví dụ kiểm chứng nội dung bảo hiểm của khách."},"expected":{"route":"similar","status":"insufficient_evidence"}}
+{"id":"unknown-06","family":"unknown_keyword","request":{"question":"Which reservation had a dispute about an invoice?"},"expected":{"route":"similar","status":"insufficient_evidence"}}
+{"id":"unknown-07","family":"unknown_keyword","request":{"question":"Find the assistant workflow that verified a travel document."},"expected":{"route":"similar","status":"insufficient_evidence"}}
+{"id":"unknown-08","family":"unknown_keyword","request":{"question":"Có chứng cứ về khoản hoàn tiền do khách khiếu nại?"},"expected":{"route":"similar","status":"insufficient_evidence"}}

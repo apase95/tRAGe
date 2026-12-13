@@ -5,16 +5,18 @@ import json
 import math
 import os
 import sys
+from collections import deque
 from itertools import islice
 from pathlib import Path
+from time import monotonic, sleep
 
 import psycopg
-from pydantic import SecretStr
 
 from trage.api import database_url
+from trage.google_embeddings import google_embeddings
 from trage.trace_adapter import Run, Span, adapt_one, digest, simulations
 
-CHUNKER_VERSION = 1
+CHUNKER_VERSION = 3
 MIGRATION = Path(__file__).resolve().parents[1] / "db" / "002_indexing.sql"
 
 
@@ -34,7 +36,22 @@ def chunks(run, spans):
         if span.kind not in {"tool_call", "tool_result"}:
             continue
         group = spans[max(0, i - 1) : i + 2]
-        body = "; ".join(f"{s.kind} {s.tool or ''} {s.status}".strip() for s in group)
+        body = "; ".join(
+            " ".join(
+                part
+                for part in (
+                    s.kind,
+                    s.tool,
+                    s.status,
+                    s.result_signal if s.result_signal != "unknown" else None,
+                    s.error_code,
+                    f"retry_count {s.retry_count}" if s.retry_count else None,
+                    f"retry_after {s.retry_after}" if s.retry_after else None,
+                )
+                if part
+            )
+            for s in group
+        )
         yield f"span:{span.span_id}", [s.span_id for s in group], body
 
 
@@ -55,9 +72,11 @@ def index_run(conn, run, incoming, model, embed):
         )
         with conn.cursor() as cur:
             cur.executemany(
-                """INSERT INTO spans VALUES (%s,%s,%s,%s,%s,%s,%s)
+                """INSERT INTO spans (trace_id,span_id,sequence,started_at,kind,tool,status,result_signal,error_code,retry_count,retry_after)
+                VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
                 ON CONFLICT (trace_id,span_id) DO UPDATE SET sequence=excluded.sequence,
-                started_at=excluded.started_at, kind=excluded.kind, tool=excluded.tool, status=excluded.status""",
+                started_at=excluded.started_at, kind=excluded.kind, tool=excluded.tool, status=excluded.status,
+                result_signal=excluded.result_signal,error_code=excluded.error_code,retry_count=excluded.retry_count,retry_after=excluded.retry_after""",
                 [
                     (
                         s.trace_id,
@@ -67,6 +86,10 @@ def index_run(conn, run, incoming, model, embed):
                         s.kind,
                         s.tool,
                         s.status,
+                        s.result_signal,
+                        s.error_code,
+                        s.retry_count,
+                        s.retry_after,
                     )
                     for s in incoming
                 ],
@@ -83,9 +106,13 @@ def index_run(conn, run, incoming, model, embed):
                 kind=k,
                 tool=n,
                 status=z,
+                result_signal=signal,
+                error_code=code,
+                retry_count=retries,
+                retry_after=previous,
             )
-            for s, q, t, k, n, z in conn.execute(
-                """SELECT span_id,sequence,started_at,kind,tool,status FROM spans
+            for s, q, t, k, n, z, signal, code, retries, previous in conn.execute(
+                """SELECT span_id,sequence,started_at,kind,tool,status,result_signal,error_code,retry_count,retry_after FROM spans
                      WHERE trace_id=%s ORDER BY sequence, split_part(span_id, ':', 2)::integer, span_id""",
                 (run.trace_id,),
             )
@@ -95,8 +122,10 @@ def index_run(conn, run, incoming, model, embed):
         ]
         cached = dict(
             conn.execute(
-                "SELECT content_hash,embedding::text FROM chunks WHERE trace_id=%s AND embedding_model=%s",
-                (run.trace_id, model),
+                """SELECT DISTINCT ON (content_hash) content_hash,embedding::text FROM chunks
+                   WHERE embedding_model=%s AND content_hash=ANY(%s)
+                   ORDER BY content_hash,trace_id,chunk_id""",
+                (model, [h for _, _, _, h in desired]),
             )
         )
         missing = {h: text for _, _, text, h in desired if h not in cached}
@@ -164,11 +193,47 @@ def read_runs(path):
 
 
 def google_embedder(model):
-    from langchain_google_genai import GoogleGenerativeAIEmbeddings
+    return google_embeddings(model).embed_documents
 
-    return GoogleGenerativeAIEmbeddings(
-        model=model, api_key=SecretStr(os.environ["GOOGLE_API_KEY"])
-    ).embed_documents
+
+def is_transient(exc):
+    while exc is not None:
+        code = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+        if code in (429, 500, 502, 503, 504):
+            return True
+        exc = exc.__cause__
+    return False
+
+
+def paced_embedder(factory, *, texts_per_minute, clock=monotonic, wait=sleep):
+    if texts_per_minute < 32:
+        raise ValueError("GOOGLE_EMBED_TEXTS_PER_MINUTE must be at least 32")
+    sent = deque()
+    embed = None
+
+    def run(texts):
+        nonlocal embed
+        if not 1 <= len(texts) <= texts_per_minute:
+            raise ValueError("invalid embedding batch size")
+        if embed is None:
+            embed = factory()
+        for attempt in range(3):
+            while True:
+                now = clock()
+                while sent and now - sent[0][0] >= 61:
+                    sent.popleft()
+                if sum(count for _, count in sent) + len(texts) <= texts_per_minute:
+                    break
+                wait(max(0.05, 61 - (now - sent[0][0])))
+            sent.append((clock(), len(texts)))
+            try:
+                return embed(texts)
+            except Exception as exc:
+                if attempt == 2 or not is_transient(exc):
+                    raise
+                wait(2 ** (attempt + 1))
+
+    return run
 
 
 def main(argv=None):
@@ -210,9 +275,16 @@ def main(argv=None):
             with psycopg.connect(database_url()) as conn:
                 conn.execute(MIGRATION.read_text())
                 conn.execute(MIGRATION.with_name("003_query.sql").read_text())
+                conn.execute(MIGRATION.with_name("004_debug_signals.sql").read_text())
+                conn.execute(
+                    MIGRATION.with_name("005_retrieval_support.sql").read_text()
+                )
             return 0
         model = os.getenv("GOOGLE_EMBEDDING_MODEL", "gemini-embedding-001")
-        embed = google_embedder(model)
+        embed = paced_embedder(
+            lambda: google_embedder(model),
+            texts_per_minute=int(os.getenv("GOOGLE_EMBED_TEXTS_PER_MINUTE", "60")),
+        )
         with psycopg.connect(database_url(), autocommit=True) as conn:
             count = total = 0
             for run, spans in read_runs(args.input):

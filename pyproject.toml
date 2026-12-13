@@ -5,7 +5,7 @@ requires-python = ">=3.12"
 dependencies = ["fastapi", "httpx", "ijson", "langgraph", "psycopg[binary]", "pydantic", "python-dotenv", "uvicorn"]
 
 [project.optional-dependencies]
-providers = ["langchain-google-genai", "langchain-openai"]
+providers = ["google-genai", "langchain-google-genai", "langchain-openai"]
 
 [dependency-groups]
 dev = ["pytest", "ruff"]
