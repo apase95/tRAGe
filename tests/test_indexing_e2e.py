@@ -124,6 +124,7 @@ def test_signal_extraction_retries_require_matching_arguments(tmp_path):
         "unknown",
     ]
     assert [r["error_code"] for r in results] == [None, "TIMEOUT", None, None]
+    assert calls[1]["retry_after"] == "empty_result"
     assert results[-1]["retry_count"] is None
 
 
@@ -203,6 +204,29 @@ def test_cli_index_retry_late_span_and_rollback(tmp_path, db_env):
     assert conn.execute(
         "SELECT count(*) FROM chunks WHERE chunk_id='span:2:0'"
     ).fetchone() == (0,)
+
+
+def test_cli_reuses_identical_text_across_runs(tmp_path, db_env):
+    env, conn = db_env
+    first = cli("adapt", fixture_file(tmp_path), "--source", "gpt-4.1")
+    second = cli("adapt", fixture_file(tmp_path), "--source", "o4-mini")
+    path = tmp_path / "one.jsonl"
+    path.write_text(first.stdout)
+    initial = cli(
+        "ingest", path, env=env, embedding="lambda texts: [[1.,0.] for _ in texts]"
+    )
+    path.write_text(second.stdout)
+    replay = cli(
+        "ingest",
+        path,
+        env=env,
+        embedding="lambda _: (_ for _ in ()).throw(RuntimeError('must not embed'))",
+    )
+    assert initial.returncode == replay.returncode == 0
+    assert "new embeddings: 0" in replay.stdout
+    assert conn.execute(
+        "SELECT count(DISTINCT trace_id),count(*) FROM chunks"
+    ).fetchone() == (2, 8)
 
 
 @pytest.mark.parametrize(
@@ -287,6 +311,61 @@ def query_http(tmp_path, db_env, request):
                 },
             ]
         )
+        if getattr(request, "param", 0) == 4:
+            records.extend(
+                {
+                    "schema_version": 1,
+                    "type": "span",
+                    "trace_id": trace,
+                    "span_id": f"{i}:0",
+                    "sequence": i,
+                    "kind": "assistant",
+                    "status": "observed",
+                }
+                for i in range(1, 24)
+            )
+            if prefix == "a":
+                records.extend(
+                    [
+                        {
+                            "schema_version": 1,
+                            "type": "span",
+                            "trace_id": trace,
+                            "span_id": "24:0",
+                            "sequence": 24,
+                            "kind": "tool_result",
+                            "tool": tool,
+                            "status": "error",
+                            "error_code": "INSUFFICIENT_SEATS",
+                        },
+                        {
+                            "schema_version": 1,
+                            "type": "span",
+                            "trace_id": trace,
+                            "span_id": "25:0",
+                            "sequence": 25,
+                            "kind": "tool_call",
+                            "tool": tool,
+                            "status": "observed",
+                            "retry_count": 1,
+                            "retry_after": "empty_result",
+                        },
+                    ]
+                )
+        if getattr(request, "param", 0) == 5 and prefix == "a":
+            records.append(
+                {
+                    "schema_version": 1,
+                    "type": "span",
+                    "trace_id": trace,
+                    "span_id": "1:0",
+                    "sequence": 1,
+                    "kind": "tool_result",
+                    "tool": "calculate",
+                    "status": "ok",
+                    "result_signal": "unknown",
+                }
+            )
     path = tmp_path / "seed.jsonl"
     path.write_text("\n".join(map(json.dumps, records)))
     assert (
@@ -323,7 +402,9 @@ uvicorn.run('trage.api:app',host='127.0.0.1',port=int(__import__('sys').argv[1])
         env={
             **env,
             "TRAGE_QUERY_TOKEN": "fixture-token",
-            "OPENROUTER_QUERY_MODEL": "fixture-chat",
+            "OPENROUTER_QUERY_MODEL": ""
+            if getattr(request, "param", 0) == 3
+            else "fixture-chat",
             "TRAGE_TEST_BAD_CITATION": str(getattr(request, "param", 0)),
         },
     )
@@ -413,6 +494,178 @@ def test_live_http_chat_failure_preserves_evidence(query_http):
         result["status"] == "degraded" and result["reason"] == "generation_unavailable"
     )
     assert result["evidence"] and result["claims"] == []
+
+
+@pytest.mark.parametrize("query_http", [3], indirect=True)
+def test_live_http_explain_without_model_reports_degraded(query_http):
+    client, _ = query_http
+    response = client.post(
+        "/query",
+        json={"question": "search_direct_flight", "outcome": "failed", "explain": True},
+    )
+    result = response.json()
+    assert response.status_code == 200
+    assert (
+        result["status"] == "degraded"
+        and result["reason"] == "generation_not_configured"
+    )
+    assert result["evidence"] and result["claims"] == []
+    assert result["timings_ms"]["generation_ms"] == 0
+
+
+def test_live_http_keyword_maps_natural_language_to_tool_evidence(query_http):
+    client, _ = query_http
+    response = client.post(
+        "/query",
+        json={
+            "question": "Find a run that looked for a nonstop flight",
+            "outcome": "failed",
+        },
+    )
+    result = response.json()
+    assert response.status_code == 200 and result["status"] == "ok"
+    assert (
+        result["timings_ms"]["embedding_ms"]
+        == result["timings_ms"]["generation_ms"]
+        == 0
+    )
+    assert {item["trace_id"] for item in result["evidence"]} == {"a" * 64}
+    assert result["evidence"][0]["spans"][0]["tool"] == "search_direct_flight"
+
+
+@pytest.mark.parametrize("query_http", [4], indirect=True)
+def test_live_http_pages_long_runs_and_filters_real_tool_errors(query_http):
+    client, _ = query_http
+    trace = "a" * 64
+    first = client.post(
+        "/query", json={"question": "Open run", "trace_id": trace}
+    ).json()
+    next_offset = first["evidence_pages"][0]["next_offset"]
+    lookup = client.post(
+        "/query",
+        json={"question": "Open run", "trace_id": trace, "span_offset": next_offset},
+    ).json()
+    compare = client.post(
+        "/query",
+        json={
+            "question": "Compare versions",
+            "trace_id": trace,
+            "span_offset": next_offset,
+        },
+    ).json()
+    errors = client.post(
+        "/query", json={"question": "Find runs with tool errors"}
+    ).json()
+    retries = client.post(
+        "/query",
+        json={
+            "question": "Which runs repeated a search after getting an empty result?"
+        },
+    ).json()
+    assert len(first["evidence"]) == 20 and next_offset == 20
+    assert [s["span_id"] for s in lookup["evidence"]] == [
+        f"{i}:0" for i in range(20, 26)
+    ]
+    assert all(p["next_offset"] is None for p in compare["evidence_pages"])
+    assert len(compare["evidence"]) == 10
+    assert {row["trace_id"] for row in errors["evidence"]} == {trace}
+    assert any(
+        s["error_code"] == "INSUFFICIENT_SEATS"
+        for row in errors["evidence"]
+        for s in row["spans"]
+    )
+    assert any(
+        s["retry_after"] == "empty_result"
+        for row in retries["evidence"]
+        for s in row["spans"]
+    )
+
+
+def test_live_http_listing_paginates_distinct_spans_without_providers(query_http):
+    client, _ = query_http
+    query = {
+        "question": "List tool results",
+        "explain": True,
+        "listing": {"status": "ok", "limit": 1},
+    }
+    first = client.post("/query", json=query).json()
+    second = client.post(
+        "/query",
+        json={
+            **query,
+            "listing": {**query["listing"], "offset": first["page"]["next_offset"]},
+        },
+    ).json()
+    assert first["page"]["next_offset"] == 1 and second["page"]["next_offset"] is None
+    assert [p["evidence"][0]["trace_id"] for p in (first, second)] == [
+        "a" * 64,
+        "b" * 64,
+    ]
+    assert all(
+        p["timings_ms"]["embedding_ms"] == p["timings_ms"]["generation_ms"] == 0
+        for p in (first, second)
+    )
+
+
+def test_live_http_listing_reports_filtered_total_even_on_empty_page(query_http):
+    client, _ = query_http
+    payload = {
+        "question": "Liệt kê kết quả",
+        "listing": {"status": "ok", "offset": 5, "limit": 1, "include_total": True},
+    }
+    response = client.post("/query", json=payload)
+    assert response.status_code == 200
+    assert response.json()["evidence"] == []
+    assert response.json()["page"] == {
+        "offset": 5,
+        "limit": 1,
+        "next_offset": None,
+        "total_matches": 2,
+    }
+
+
+def test_live_http_listing_requires_a_filter(query_http):
+    client, _ = query_http
+    response = client.post("/query", json={"question": "List tools", "listing": {}})
+    assert response.status_code == 200
+    assert response.json()["reason"] == "listing_filter_required"
+
+
+def test_live_http_keyword_abstains_when_only_generic_terms_match(query_http):
+    client, _ = query_http
+    response = client.post(
+        "/query",
+        json={
+            "question": "Show an assistant tool result about a passport",
+            "explain": True,
+        },
+    )
+    result = response.json()
+    assert response.status_code == 200
+    assert (
+        result["status"] == "insufficient_evidence"
+        and result["reason"] == "unsupported_keyword_intent"
+    )
+    assert "evidence" not in result and result["timings_ms"]["generation_ms"] == 0
+
+
+@pytest.mark.parametrize("query_http", [5], indirect=True)
+def test_live_http_empty_calculation_does_not_match_ordinary_result(query_http):
+    client, _ = query_http
+    control = client.post(
+        "/query", json={"question": "Agent gọi công cụ tính toán ở lần chạy nào?"}
+    )
+    empty = client.post(
+        "/query", json={"question": "Tìm kết quả trả rỗng khi gọi lệnh tính toán."}
+    )
+    assert control.status_code == empty.status_code == 200
+    assert any(
+        s["tool"] == "calculate" for e in control.json()["evidence"] for s in e["spans"]
+    )
+    assert empty.json()["status"] == "insufficient_evidence"
+    assert empty.json()["reason"] == "no_matching_evidence" and not empty.json().get(
+        "evidence"
+    )
 
 
 def test_live_http_rejects_revoked_token(query_http):

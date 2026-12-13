@@ -1,0 +1,26 @@
+{"id":"B01","question":"Cho xem ví dụ lệnh dò chuyến bay không qua cảnh đã được chạy.","tool":"search_direct_flight","outcome":"passed"}
+{"id":"B02","question":"Which trace looked up an option with a single connection?","tool":"search_onestop_flight","outcome":"failed"}
+{"id":"B03","question":"Tìm lần agent tra chuyến bay thẳng mà danh sách trả về rỗng.","tool":"search_direct_flight","signal":"empty_result","outcome":"passed"}
+{"id":"B04","question":"Show where the assistant checked a flight's operational status.","tool":"get_flight_status","outcome":"passed"}
+{"id":"B05","question":"Cho ví dụ agent từng lấy thông tin của khách hàng.","tool":"get_user_details","outcome":"failed"}
+{"id":"B06","question":"Show a trace where an existing reservation record was retrieved.","tool":"get_reservation_details","outcome":"passed"}
+{"id":"B07","question":"Tôi muốn xem chi tiết đặt chỗ đã được tra ở lần chạy nào.","tool":"get_reservation_details","outcome":"failed"}
+{"id":"B08","question":"Find an example where the reservation was canceled during the run.","tool":"cancel_reservation","outcome":"passed"}
+{"id":"B09","question":"Cho tôi một lần agent cố hủy vé.","tool":"cancel_reservation","outcome":"failed"}
+{"id":"B10","question":"Find a trace where a fresh reservation was made.","tool":"book_reservation","outcome":"passed","note":"Kết quả tác vụ pass không tự chứng minh thao tác tạo đặt chỗ thành công. Có thể sửa câu thành tìm một lần tool được gọi."}
+{"id":"B11","question":"Cho ví dụ agent có gọi lệnh thêm hành lý.","tool":"update_reservation_baggages","outcome":"passed"}
+{"id":"B12","question":"Show a run where luggage was removed from the reservation.","tool":"update_reservation_baggages","outcome":"failed","note":"Metadata xác minh loại thao tác cập nhật hành lý, không phân biệt thêm hay bỏ. Đề nghị reviewer kiểm độ cụ thể và sửa câu nếu cần."}
+{"id":"B13","question":"Có lần nào ngày bay được đổi trong quá trình xử lý không?","tool":"update_reservation_flights","outcome":"failed","note":"Không thấy ngày bay trong metadata. Có thể sửa câu thành tìm thao tác cập nhật chuyến bay."}
+{"id":"B14","question":"Show evidence that the assistant attempted to amend a passenger name.","tool":"update_reservation_passengers","outcome":"passed","note":"Tên tool chỉ xác minh cập nhật hành khách, không chắc trường nào thay đổi. Reviewer có thể nới câu thành cập nhật thông tin hành khách."}
+{"id":"B15","question":"Ca nào được agent chuyển máy cho nhân viên?","tool":"transfer_to_human_agents","outcome":"failed"}
+{"id":"B16","question":"Show an example of a compensation certificate tool result.","tool":"send_certificate","outcome":"passed"}
+{"id":"B17","question":"Agent gọi công cụ tính số tiền ở lần chạy nào?","tool":"calculate","outcome":"passed","note":"Chỉ thấy sự kiện calculate, không còn đối số xác định đại lượng là tiền."}
+{"id":"B18","question":"Find a failed run where the assistant obtained a traveler profile result.","tool":"get_user_details","outcome":"failed"}
+{"id":"B19","question":"Tìm một lần bot kiểm tra chuyến bay có đúng giờ không.","tool":"get_flight_status","outcome":"failed"}
+{"id":"B20","question":"Find a successful run where the assistant looked for a flight without a stop.","tool":"search_direct_flight","outcome":"passed"}
+{"id":"N01","question":"Có bằng chứng người dùng gửi ảnh hộ chiếu trong lần trò chuyện không?","reason":"unsupported_keyword_intent"}
+{"id":"N02","question":"Show evidence of a payment dispute being approved by a bank.","reason":"unsupported_keyword_intent"}
+{"id":"N03","question":"Tìm lần agent xác minh chứng nhận bảo hiểm sức khỏe của hành khách.","reason":"unsupported_keyword_intent"}
+{"id":"N04","question":"Find the original text of the requester's private email complaint.","reason":"unsupported_keyword_intent"}
+{"id":"N05","question":"Show me a tool that timed out.","signal":"timeout","reason":"no_matching_evidence"}
+{"id":"N06","question":"Tìm kết quả trả rỗng khi gọi lệnh tính toán.","tool":"calculate","signal":"empty_result","reason":"no_matching_evidence"}

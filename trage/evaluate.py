@@ -56,7 +56,9 @@ def measure(client, case, mode):
         "id": case["id"],
         "http_status": status,
         "ms": round(elapsed, 2),
-        "correct": status == 200 and matches(result, case["expected"]),
+        "correct": status == 200
+        and matches(result, case["expected"])
+        and (case["expected"].get("status") != "insufficient_evidence" or not evidence),
         "hit_at_5": bool(gold & found) if gold else None,
         "rr_at_5": ((1 / first_rank) if first_rank else 0.0) if gold else None,
         "recall_at_5": len(found & gold) / len(gold) if gold else None,
@@ -119,14 +121,46 @@ def evaluate(client, cases, concurrency=1, *, semantic_modes=("keyword", "vector
     return reports
 
 
+def passes(report, *, min_recall=None, min_correctness=None):
+    if not report or any(group["http_error_rate"] for group in report):
+        return False
+    if min_correctness is not None and any(
+        group["correctness"] < min_correctness for group in report
+    ):
+        return False
+    recalls = [
+        group["recall_at_5"] for group in report if group["recall_at_5"] is not None
+    ]
+    return min_recall is None or (bool(recalls) and min(recalls) >= min_recall)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cases", type=Path)
     parser.add_argument("--url", default="http://127.0.0.1:8000")
     parser.add_argument("--concurrency", type=int, default=1)
+    parser.add_argument(
+        "--mode",
+        choices=("both", "keyword", "vector"),
+        default="both",
+        help="retrieval mode for labeled semantic cases",
+    )
+    parser.add_argument(
+        "--min-recall", type=float, help="minimum span Recall@5 per measured group"
+    )
+    parser.add_argument(
+        "--min-correctness",
+        type=float,
+        help="minimum expected-field match rate per group",
+    )
     args = parser.parse_args()
     if not 1 <= args.concurrency <= 30:
         parser.error("concurrency must be between 1 and 30")
+    if any(
+        value is not None and not 0 <= value <= 1
+        for value in (args.min_recall, args.min_correctness)
+    ):
+        parser.error("thresholds must be between 0 and 1")
     load_dotenv()
     token = os.environ.get("TRAGE_QUERY_TOKEN")
     if not token:
@@ -139,9 +173,16 @@ def main():
     with httpx.Client(
         base_url=args.url, headers={"Authorization": f"Bearer {token}"}, timeout=40
     ) as client:
-        report = evaluate(client, cases, concurrency=args.concurrency)
+        semantic_modes = ("keyword", "vector") if args.mode == "both" else (args.mode,)
+        report = evaluate(
+            client, cases, concurrency=args.concurrency, semantic_modes=semantic_modes
+        )
     print(json.dumps(report, indent=2))
-    return int(any(group["http_error_rate"] for group in report))
+    return int(
+        not passes(
+            report, min_recall=args.min_recall, min_correctness=args.min_correctness
+        )
+    )
 
 
 if __name__ == "__main__":

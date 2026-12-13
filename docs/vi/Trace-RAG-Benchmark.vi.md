@@ -9,4 +9,4 @@
 - **Chi phí:** Ghi token input/output, embedding và số lần gọi model. Báo chi phí/1.000 query và phí indexing theo batch, tách chi phí hạ tầng; ghi ngày lấy giá.
 - **Ca bắt buộc:** Câu nối tiếp; phiên hết hạn; quyền bị thu hồi; secret giả và prompt injection trong trace; câu đếm không gọi model; ID trích dẫn không hợp lệ.
 
-**Mục tiêu thử, chưa phải kết quả:** `Recall@5 ≥ 0,80` cho nhóm semantic; p95 `≤ 5 giây` ở 5 truy vấn đồng thời trên cấu hình ghi rõ; không lộ dữ liệu ngoài quyền. Lưu kết quả kèm commit, tập test, model, prompt và cấu hình chạy.
+**Tiêu chí v1 (một project, SQL và keyword):** Hit@5 ≥ 90% cho tác vụ tìm một span hữu ích, câu đếm được hỗ trợ đúng tuyệt đối, từ chối đúng và p95 ≤ 5 giây ở 5 truy vấn đồng thời. Audit phải duyệt hết và khớp chính xác tập span, không trùng; chế độ xem trước và span Recall@5 báo riêng. Xem [lượt nghiệm thu đã rà](../../benchmark/V1-REVIEWED-ACCEPTANCE.vi.md) và [kiểm tra hồi quy](../../benchmark/V1-DIAGNOSTIC-RECHECK.vi.md). Độ đúng của giải thích, vector thật trên toàn corpus và chi phí hóa đơn vẫn là các phép đo riêng.

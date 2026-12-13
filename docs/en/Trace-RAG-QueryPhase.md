@@ -2,6 +2,12 @@
 
 **Current MVP:** `POST /query` uses `TRAGE_QUERY_TOKEN` as a single-project Bearer credential. Run `uv run --locked python -m trage.indexing migrate` first. Send JSON with `question` and optional `trace_id`, `session_id` (UUID), `outcome`, and `retrieval` (`keyword`/`vector`). Sessions retain the selected run for 30 minutes. Default retrieval is keyword and returns evidence without an LLM call. Send `retrieval: "vector"` with `--extra providers` and Google configured for vector search. Explanations require `explain: true` and `OPENROUTER_QUERY_MODEL` set to a chat model (not a decision model). If chat fails, `degraded` returns evidence without claims.
 
+Lookup and compare accept `span_offset` (default 0) and `span_limit` (default 20, maximum 100, per run). Read `evidence_pages[].next_offset` to fetch more; `null` means the end for that run. Keyword uses verified error codes, tool errors, empty results, and retries as structured filters when recognized.
+
+For audit-style listing, send `{"question":"List tool errors","listing":{"status":"error","limit":25}}`; then repeat the same filters with `listing.offset` set to `page.next_offset`. `null` means the end. Set `listing.include_total: true` on the first page to get `page.total_matches` and plan the page budget; the total is also available on empty pages. `listing` uses SQL only, verifies allowlisted filter values, and requires at least one filter or a trace/outcome scope. Pagination assumes the corpus does not change between requests.
+
+Keyword retrieval requires a recognized tool or diagnostic signal. Generic tokens such as `booking` or `tool` alone yield `insufficient_evidence` (`unsupported_keyword_intent`), without automatic vector or chat fallback.
+
 The diagram and notes below describe the intended flow; see [MVP acceptance](../../benchmark/MVP-ACCEPTANCE.md) for verified behavior and gaps.
 
 [Home](../../README.md) · [Architecture](Trace-RAG-Architecture.md) · [Tiếng Việt](../vi/Trace-RAG-QueryPhase.vi.md)

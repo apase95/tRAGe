@@ -1,0 +1,20 @@
+{"id":"find-01","question":"Show a case where the assistant looked for a nonstop flight.","tool":"search_direct_flight","outcome":"failed"}
+{"id":"find-02","question":"Find a trip search that needed a single layover.","tool":"search_onestop_flight","outcome":"passed"}
+{"id":"find-03","question":"Có lần chạy nào tìm chuyến bay thẳng nhưng không có kết quả?","tool":"search_direct_flight","signal":"empty_result","outcome":"failed"}
+{"id":"find-04","question":"I need an example of the assistant checking if the plane was on schedule.","tool":"get_flight_status","outcome":"passed"}
+{"id":"find-05","question":"Give me an example of pulling up somebody's traveler profile.","tool":"get_user_details","outcome":"failed"}
+{"id":"find-06","question":"Có lần nào agent tra hồ sơ của hành khách không?","tool":"get_user_details","outcome":"passed"}
+{"id":"find-07","question":"Find an agent attempt to pull the booking details.","tool":"get_reservation_details","outcome":"passed"}
+{"id":"find-08","question":"Show where a reservation already on file was inspected.","tool":"get_reservation_details","outcome":"failed"}
+{"id":"find-09","question":"Did the assistant ever have to void a reservation?","tool":"cancel_reservation","outcome":"passed"}
+{"id":"find-10","question":"Tìm một lần agent hủy đặt chỗ.","tool":"cancel_reservation","outcome":"failed"}
+{"id":"find-11","question":"Show an attempt to hand the request to a human representative.","tool":"transfer_to_human_agents","outcome":"failed"}
+{"id":"find-12","question":"Find where the customer was given a compensation voucher.","tool":"send_certificate","outcome":"passed"}
+{"id":"find-13","question":"Show where the traveler asked the agent to add luggage.","tool":"update_reservation_baggages","outcome":"passed"}
+{"id":"find-14","question":"Cho tôi một lần xử lý thay đổi hành lý ký gửi.","tool":"update_reservation_baggages","outcome":"failed"}
+{"id":"find-15","question":"Find an attempt to rebook a traveler on a different itinerary.","tool":"update_reservation_flights","outcome":"failed"}
+{"id":"find-16","question":"Find where the agent corrected passenger names.","tool":"update_reservation_passengers","outcome":"passed"}
+{"id":"find-17","question":"Find a run where the assistant had to compute the difference in fares.","tool":"calculate","outcome":"passed"}
+{"id":"find-18","question":"Show where the agent made a new booking.","tool":"book_reservation","outcome":"passed"}
+{"id":"find-19","question":"Find a nonstop flight search that came back with no matches.","tool":"search_direct_flight","signal":"empty_result","outcome":"passed"}
+{"id":"find-20","question":"Show a case where the agent could not finish a request and sent it to a human agent.","tool":"transfer_to_human_agents","outcome":"failed"}

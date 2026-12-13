@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Literal
@@ -71,10 +72,14 @@ class Span(Record):
             "DEADLINE_EXCEEDED",
             "RATE_LIMITED",
             "INVALID_ARGUMENT",
+            "INSUFFICIENT_SEATS",
+            "INSUFFICIENT_BALANCE",
+            "NOT_FOUND",
         ]
         | None
     ) = None
     retry_count: int | None = Field(default=None, ge=0, le=9999)
+    retry_after: Literal["empty_result", "error", "timeout"] | None = None
 
     @field_validator("tool")
     @classmethod
@@ -94,11 +99,20 @@ ERROR_CODES = {
     "DEADLINE_EXCEEDED",
     "RATE_LIMITED",
     "INVALID_ARGUMENT",
+    "INSUFFICIENT_SEATS",
+    "INSUFFICIENT_BALANCE",
+    "NOT_FOUND",
+}
+TEXT_ERROR_CODES = {
+    "INSUFFICIENT_SEATS": r"^(?:error:\s*)?not enough seats\b",
+    "INSUFFICIENT_BALANCE": r"^(?:error:\s*)?(?:gift card balance is not enough|insufficient (?:gift card )?balance)\b",
+    "NOT_FOUND": r"^(?:error:\s*)?(?:user|reservation|flight)\s+[^\n]{1,120}\s+not found[.!]?\s*$",
 }
 
 
 def tool_signal(message):
-    content = message.get("content")
+    raw_content = message.get("content")
+    content = raw_content
     if isinstance(content, str) and len(content) <= 8192:
         try:
             content = json.loads(content)
@@ -109,7 +123,19 @@ def tool_signal(message):
             content.get("code") if isinstance(content, dict) else None
         )
         if not isinstance(code, str) or code not in ERROR_CODES:
-            return "unknown", None
+            text = (
+                raw_content
+                if isinstance(raw_content, str) and len(raw_content) <= 8192
+                else ""
+            )
+            code = next(
+                (
+                    key
+                    for key, pattern in TEXT_ERROR_CODES.items()
+                    if re.search(pattern, text.strip(), re.IGNORECASE)
+                ),
+                None,
+            )
         return (
             "timeout"
             if code in {"TIMEOUT", "ETIMEDOUT", "DEADLINE_EXCEEDED"}
@@ -181,13 +207,16 @@ def adapt_one(raw: dict, source: str) -> tuple[Run, list[Span]]:
             )
 
         if role == "tool":
-            name, fingerprint, retries = calls.pop(
-                message.get("id"), (None, None, None)
+            name, fingerprint, retries, retry_after = calls.pop(
+                message.get("id"), (None, None, None, None)
             )
             signal, code = tool_signal(message)
             errored = message.get("error") is True
             if fingerprint is not None and (errored or signal == "empty_result"):
-                failed_attempts[fingerprint] = retries
+                failed_attempts[fingerprint] = (
+                    retries,
+                    signal if signal != "unknown" else "error",
+                )
             spans.append(
                 span(
                     0,
@@ -201,6 +230,7 @@ def adapt_one(raw: dict, source: str) -> tuple[Run, list[Span]]:
                     result_signal=signal,
                     error_code=code,
                     retry_count=retries,
+                    retry_after=retry_after,
                 )
             )
         else:
@@ -211,7 +241,7 @@ def adapt_one(raw: dict, source: str) -> tuple[Run, list[Span]]:
                     name = name if name in TOOLS else "other"
                     args = call.get("arguments")
                     fingerprint = None
-                    retries = None
+                    retries = retry_after = None
                     if (
                         name != "other"
                         and isinstance(args, dict)
@@ -222,10 +252,21 @@ def adapt_one(raw: dict, source: str) -> tuple[Run, list[Span]]:
                             name,
                             json.dumps(args, sort_keys=True, default=str),
                         )
-                        retries = failed_attempts.pop(fingerprint, -1) + 1
+                        previous_count, retry_after = failed_attempts.pop(
+                            fingerprint, (-1, None)
+                        )
+                        retries = previous_count + 1
                     if call.get("id") is not None:
-                        calls[call["id"]] = (name, fingerprint, retries)
-                    spans.append(span(n, "tool_call", tool=name, retry_count=retries))
+                        calls[call["id"]] = (name, fingerprint, retries, retry_after)
+                    spans.append(
+                        span(
+                            n,
+                            "tool_call",
+                            tool=name,
+                            retry_count=retries,
+                            retry_after=retry_after,
+                        )
+                    )
     return run, spans
 
 

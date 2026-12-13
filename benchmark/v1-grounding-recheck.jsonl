@@ -1,0 +1,20 @@
+{"id":"ground-01","question":"Cho một ví dụ agent bỏ vé đã đặt cho khách.","tool":"cancel_reservation","outcome":"passed"}
+{"id":"ground-02","question":"Find an instance where an existing flight reservation was canceled.","tool":"cancel_reservation","outcome":"failed"}
+{"id":"ground-03","question":"A reservation had been voided: show the agent attempt.","tool":"cancel_reservation","outcome":"passed"}
+{"id":"ground-04","question":"Look for a successful run that booked a flight.","tool":"book_reservation","outcome":"passed"}
+{"id":"ground-05","question":"Tôi cần ví dụ bot tạo vé cho một hành khách.","tool":"book_reservation","outcome":"passed"}
+{"id":"ground-06","question":"Find a trace whose booking itinerary was amended.","tool":"update_reservation_flights","outcome":"passed"}
+{"id":"ground-07","question":"Tìm trace có lịch trình bị đổi sau khi khách đồng ý.","tool":"update_reservation_flights","outcome":"failed"}
+{"id":"ground-08","question":"Find a case of corrected traveler names after purchase.","tool":"update_reservation_passengers","outcome":"passed"}
+{"id":"ground-09","question":"Find a run in which the passenger names were amended.","tool":"update_reservation_passengers","outcome":"passed"}
+{"id":"ground-10","question":"Có ca nào hành lý được thêm sau khi xác nhận vé?","tool":"update_reservation_baggages","outcome":"passed"}
+{"id":"ground-11","question":"Show an attempt where a piece of luggage was added to the reservation.","tool":"update_reservation_baggages","outcome":"failed"}
+{"id":"ground-12","question":"Show a failed run that was routed to an operator.","tool":"transfer_to_human_agents","outcome":"failed"}
+{"id":"ground-13","question":"Cho xem trace mà nhân viên được bàn giao cuộc trao đổi.","tool":"transfer_to_human_agents","outcome":"failed"}
+{"id":"ground-14","question":"Find an attempt to check which flights ran on schedule.","tool":"get_flight_status","outcome":"passed"}
+{"id":"ground-15","question":"Bot tìm chuyến bay một lần quá cảnh ở đâu?","tool":"search_onestop_flight","outcome":"passed"}
+{"id":"ground-16","question":"Tìm lượt tìm bay không dừng nhưng kết quả rỗng.","tool":"search_direct_flight","signal":"empty_result","outcome":"failed"}
+{"id":"ground-17","question":"Show a trace that retrieved an existing booking from the account.","tool":"get_reservation_details","outcome":"passed"}
+{"id":"ground-18","question":"Đưa ra một ca bot lấy thông tin của khách hàng.","tool":"get_user_details","outcome":"failed"}
+{"id":"ground-19","question":"Cho xem ca agent tính chênh lệch sau khi đổi tiền vé.","tool":"calculate","outcome":"passed"}
+{"id":"ground-20","question":"Find a case where a travel credit was issued.","tool":"send_certificate","outcome":"passed"}

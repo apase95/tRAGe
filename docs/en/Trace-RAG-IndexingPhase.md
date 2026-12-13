@@ -32,8 +32,9 @@ rm -f "$sample"
 
 ## Current adapter limits
 
-- Supports τ²-Bench Airline only. Metadata chunks retain explicit empty results, allowlisted timeout/error codes, and retry counts for matching arguments after evidence of failure or emptiness. No signals are inferred from free text; arguments and fingerprints are never stored. Rerun `migrate`, `adapt`, and `ingest` to update existing runs. Independent gold evidence labels are not ready.
-- Streaming is per run; a single run is held in memory. No file checkpoints, queue, pipeline-managed retry/backoff, snapshot-based span deletion, or model cutover workflow. Retrieval must filter by embedding model.
+- Supports τ²-Bench Airline only. Explicit tool results, retry causes and narrow text-error patterns map to allowlisted codes only. Arguments, fingerprints, and error text are never stored. Rerun `migrate`, `adapt`, and `ingest` to populate the new fields and update affected chunks.
+- Embeddings are reused across runs by exact content hash and model. Ingest starts Google only for cache misses, paces by text count (`GOOGLE_EMBED_TEXTS_PER_MINUTE`, default 60 per process), and retries recognized 429/5xx responses up to twice. Requests have a 20-second SDK timeout. This is not a shared quota limiter or a daily cap; avoid parallel ingesters on one key.
+- Streaming is per run; one run is held in memory. No file checkpoints, queue, snapshot-based span deletion, or model cutover workflow. Independent gold labels are not ready.
 
 ## Input
 
