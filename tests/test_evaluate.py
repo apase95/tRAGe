@@ -1,6 +1,6 @@
 import httpx
 
-from trage.evaluate import evaluate, matches
+from trage.evaluate import evaluate, matches, passes
 
 
 def test_nested_expectations_reject_wrong_trace_or_run_order():
@@ -38,3 +38,12 @@ def test_recall_and_rank_are_independent_of_success_status():
         assert row["recall_at_5"] == 0.5
         assert row["hit_at_5"] == 1
         assert row["mrr_at_5"] == 0.5
+
+
+def test_gate_fails_on_low_recall_or_correctness_even_when_http_passes():
+    group = {"http_error_rate": 0, "recall_at_5": 0.75, "correctness": 0.9}
+    assert passes([group])
+    assert not passes([group], min_recall=0.8)
+    assert not passes([group], min_correctness=1)
+    assert not passes([{**group, "recall_at_5": None}], min_recall=0.8)
+    assert passes([group], min_recall=0.75, min_correctness=0.9)

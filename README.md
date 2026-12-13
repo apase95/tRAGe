@@ -9,7 +9,7 @@
 - **Compare:** “What changed between agent versions on the same task?”
 - **Count exactly:** “How many runs timed out last week?” — answered with SQL, not an LLM.
 
-**Status:** The local API and database foundation is available. Trace indexing, query routing, and benchmark results are not ready yet.
+**Status:** The local MVP supports Airline trace indexing, evidence-first queries, and a pilot benchmark. Retrieval quality is not yet accepted on independently reviewed questions.
 
 ## Run locally
 
@@ -22,6 +22,12 @@ uv run --locked uvicorn trage.api:app
 - `GET /healthz` checks the API; `GET /readyz` checks PostgreSQL and pgvector. The Compose DB listens on `127.0.0.1:55433`.
 - `uv run --locked pytest -q` runs without provider credentials. Add `TRAGE_TEST_DB=1` to include the local pgvector test.
 - For a live provider smoke test, put the keys and model IDs from `.env.example` in `.env`, then run `uv run --locked --extra providers python -m trage.smoke_providers`. It sends synthetic input only. The decision check uses OpenRouter Decisions (`noul`, `choice`, `score`). Set `OPENROUTER_SMOKE_MODEL` to additionally check a separate chat model for structured answers.
+
+## Try a trace
+
+- Follow [Indexing](docs/en/Trace-RAG-IndexingPhase.md) to migrate, adapt, and ingest a small sample. Ingest uses the Google embedding provider.
+- Follow [Query](docs/en/Trace-RAG-QueryPhase.md) to configure the bearer token and call `POST /query`. Keyword evidence is the default; model-generated explanations are opt-in.
+- See the [pilot results](benchmark/PILOT-AIRLINE.md) and [retrieval A/B](benchmark/RETRIEVAL-AB.md). Against a running API containing the pilot corpus, use `uv run --locked python -m trage.evaluate benchmark/pilot-airline-cases.jsonl --mode keyword --concurrency 5` for a benchmark without external model calls.
 
 ## Read next
 
