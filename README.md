@@ -7,9 +7,9 @@
 - **Investigate:** “Where did run R42 fail even though every tool reported OK?”
 - **Find similar runs:** “Which runs repeated a search after getting an empty result?”
 - **Compare:** “What changed between agent versions on the same task?”
-- **Count exactly:** “How many runs timed out last week?” — answered with SQL, not an LLM.
+- **Count exactly:** “How many runs failed?” — answered with SQL, not an LLM. Arbitrary time windows and timeout counts are not supported.
 
-**Status:** The local MVP supports Airline trace indexing, evidence-first queries, and a pilot benchmark. Retrieval quality is not yet accepted on independently reviewed questions.
+**Status:** The single-project Airline MVP has measured SQL, keyword retrieval, abstention, and complete audit pagination. The reviewed suite reached its Hit@5 target, then passed the regression replay after fixes. These results do not certify chat, vector retrieval, multi-project access, or production load.
 
 ## Run locally
 
@@ -27,7 +27,7 @@ uv run --locked uvicorn trage.api:app
 
 - Follow [Indexing](docs/en/Trace-RAG-IndexingPhase.md) to migrate, adapt, and ingest a small sample. Ingest uses the Google embedding provider.
 - Follow [Query](docs/en/Trace-RAG-QueryPhase.md) to configure the bearer token and call `POST /query`. Keyword evidence is the default; model-generated explanations are opt-in.
-- See the [pilot results](benchmark/PILOT-AIRLINE.md) and [retrieval A/B](benchmark/RETRIEVAL-AB.md). Against a running API containing the pilot corpus, use `uv run --locked python -m trage.evaluate benchmark/pilot-airline-cases.jsonl --mode keyword --concurrency 5` for a benchmark without external model calls.
+- See the [reviewed acceptance run](benchmark/V1-REVIEWED-ACCEPTANCE.vi.md) and [regression recheck](benchmark/V1-DIAGNOSTIC-RECHECK.vi.md). Against the 400-run corpus, `uv run --locked python -m benchmark.v1_suite --manifest benchmark/v1-reviewed-intents.jsonl --audit --require-pass` checks the evidence-only gates without model calls. A limited preview is reported separately from complete audit pagination.
 
 ## Read next
 

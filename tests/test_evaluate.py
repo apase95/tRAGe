@@ -40,6 +40,27 @@ def test_recall_and_rank_are_independent_of_success_status():
         assert row["mrr_at_5"] == 0.5
 
 
+def test_abstention_with_evidence_is_not_a_correct_response():
+    def respond(_):
+        return httpx.Response(
+            200, json={"status": "insufficient_evidence", "evidence": [{"id": "E1"}]}
+        )
+
+    cases = [
+        {
+            "id": "unknown",
+            "family": "reviewed_abstention",
+            "request": {"question": "Unknown"},
+            "expected": {"status": "insufficient_evidence"},
+        }
+    ]
+    with httpx.Client(
+        base_url="http://localhost", transport=httpx.MockTransport(respond)
+    ) as client:
+        result = evaluate(client, cases)
+    assert result[0]["correctness"] == 0.0
+
+
 def test_gate_fails_on_low_recall_or_correctness_even_when_http_passes():
     group = {"http_error_rate": 0, "recall_at_5": 0.75, "correctness": 0.9}
     assert passes([group])

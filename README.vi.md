@@ -7,9 +7,9 @@
 - **Điều tra:** “Run R42 thất bại ở bước nào dù mọi tool đều báo OK?”
 - **Tìm tiền lệ:** “Run nào cũng tìm kiếm lặp sau khi tool trả rỗng?”
 - **So sánh:** “Cùng tác vụ, phiên bản mới khác bản cũ ở đâu?”
-- **Đếm chính xác:** “Tuần trước có bao nhiêu run timeout?” — dùng SQL, không dùng LLM.
+- **Đếm chính xác:** “Có bao nhiêu lần chạy thất bại?” — dùng SQL, không dùng LLM. Chưa hỗ trợ đếm timeout hoặc lọc theo khoảng thời gian tùy ý.
 
-**Trạng thái:** MVP local đã hỗ trợ index trace Airline, truy vấn có bằng chứng và benchmark pilot. Chưa nghiệm thu chất lượng truy xuất bằng bộ câu hỏi được rà độc lập.
+**Trạng thái:** MVP Airline cho một project đã đo SQL, keyword, khả năng từ chối và audit đến hết trang. Bộ câu được người dùng rà đạt ngưỡng Hit@5; lần kiểm hồi quy sau khi sửa cũng đạt. Kết quả không áp dụng cho chat, vector, phân quyền nhiều project hay tải production.
 
 ## Chạy local
 
@@ -27,7 +27,7 @@ uv run --locked uvicorn trage.api:app
 
 - Theo hướng dẫn [Indexing](docs/vi/Trace-RAG-IndexingPhase.vi.md) để migrate, adapt và ingest một mẫu nhỏ. Bước ingest dùng embedding của Google.
 - Theo hướng dẫn [Query](docs/vi/Trace-RAG-QueryPhase.vi.md) để đặt Bearer token và gọi `POST /query`. Mặc định tìm bằng chứng theo từ khóa; chỉ gọi LLM giải thích khi có yêu cầu.
-- Xem [kết quả pilot](benchmark/PILOT-AIRLINE.md) và [so sánh A/B retrieval](benchmark/RETRIEVAL-AB.md). Khi API đã nạp corpus pilot, chạy `uv run --locked python -m trage.evaluate benchmark/pilot-airline-cases.jsonl --mode keyword --concurrency 5` để benchmark không gọi model bên ngoài.
+- Xem [lượt nghiệm thu đã rà](benchmark/V1-REVIEWED-ACCEPTANCE.vi.md) và [kiểm tra hồi quy](benchmark/V1-DIAGNOSTIC-RECHECK.vi.md). Khi API đã nạp đúng 400 run, chạy `uv run --locked python -m benchmark.v1_suite --manifest benchmark/v1-reviewed-intents.jsonl --audit --require-pass` để kiểm các ngưỡng không gọi model. Kết quả xem trước và audit đến hết được báo riêng.
 
 ## Đọc tiếp
 

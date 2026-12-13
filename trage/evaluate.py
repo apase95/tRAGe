@@ -56,7 +56,9 @@ def measure(client, case, mode):
         "id": case["id"],
         "http_status": status,
         "ms": round(elapsed, 2),
-        "correct": status == 200 and matches(result, case["expected"]),
+        "correct": status == 200
+        and matches(result, case["expected"])
+        and (case["expected"].get("status") != "insufficient_evidence" or not evidence),
         "hit_at_5": bool(gold & found) if gold else None,
         "rr_at_5": ((1 / first_rank) if first_rank else 0.0) if gold else None,
         "recall_at_5": len(found & gold) / len(gold) if gold else None,
