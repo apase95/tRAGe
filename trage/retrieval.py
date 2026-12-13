@@ -2,6 +2,8 @@
 
 import re
 
+from trage.trace_adapter import ERROR_CODES
+
 ALIASES = {
     "book_reservation": r"(?:create|make|new)\b.{0,24}\b(?:book(?:ing)?|reservation)|book a flight",
     "calculate": r"\b(?:calculat\w*|comput\w*|arithmetic|numerical amount)\b",
@@ -53,7 +55,10 @@ def hints(question):
     ]
     signal = None
     for value, pattern in (
-        ("empty_result", r"\b(?:empty_result|nothing found|no (?:matches|results))\b"),
+        (
+            "empty_result",
+            r"\b(?:empty_result|empty results?|nothing found|no (?:matches|results))\b",
+        ),
         ("timeout", r"\b(?:timeout|timed out|deadline exceeded)\b"),
     ):
         if re.search(pattern, text):
@@ -67,6 +72,31 @@ def hints(question):
         )
     )[:16]
     return tools, signal, words
+
+
+def diagnostic_hints(question):
+    text = question.casefold()
+    retry = bool(
+        re.search(
+            r"\b(?:retr(?:y|ies|ied)|repeat(?:ed|s)?|tried again)\b|thử lại|gọi lại",
+            text,
+        )
+    )
+    error = bool(
+        re.search(
+            r"\b(?:errors?|errored|tool failure|tool failed)\b|lỗi tool|công cụ lỗi",
+            text,
+        )
+    )
+    code = next(
+        (
+            item
+            for item in sorted(ERROR_CODES)
+            if re.search(rf"\b{item.casefold()}\b", text)
+        ),
+        None,
+    )
+    return retry, error, code
 
 
 def diverse_chunks(rows, limit=5):

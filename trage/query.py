@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import logging
 import math
 import os
 import re
@@ -15,9 +16,11 @@ from langgraph.graph import END, START, StateGraph
 from psycopg.rows import dict_row
 from pydantic import BaseModel, Field, SecretStr
 
-from trage.retrieval import diverse_chunks, hints
+from trage.google_embeddings import google_embeddings
+from trage.retrieval import diagnostic_hints, diverse_chunks, hints
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 TraceId = Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
 
@@ -28,6 +31,8 @@ class Question(BaseModel):
     outcome: Literal["passed", "failed", "unknown"] | None = None
     retrieval: Literal["vector", "keyword"] = "keyword"
     explain: bool = False
+    span_offset: int = Field(default=0, ge=0, le=1_000_000)
+    span_limit: int = Field(default=20, ge=1, le=100)
 
 
 class Claim(BaseModel):
@@ -40,11 +45,11 @@ class Explanation(BaseModel):
 
 
 def embed_question(question, model):
-    from langchain_google_genai import GoogleGenerativeAIEmbeddings
-
-    return GoogleGenerativeAIEmbeddings(
-        model=model, api_key=SecretStr(os.environ["GOOGLE_API_KEY"])
-    ).embed_query(question)
+    embeddings = google_embeddings(model)
+    try:
+        return embeddings.embed_query(question)
+    finally:
+        embeddings.client.close()
 
 
 def mask_question(question):
@@ -120,13 +125,30 @@ def insufficient(reason):
     return {"status": "insufficient_evidence", "reason": reason}
 
 
-def evidence_spans(conn, trace, span_ids=None):
+def evidence_spans(conn, trace, span_ids=None, *, limit=20, offset=0):
     return conn.execute(
-        """SELECT trace_id,span_id,kind,tool,status,result_signal,error_code,retry_count FROM spans WHERE trace_id=%s
+        """SELECT trace_id,span_id,kind,tool,status,result_signal,error_code,retry_count,retry_after FROM spans WHERE trace_id=%s
            AND (%s::text[] IS NULL OR span_id=ANY(%s))
-           ORDER BY sequence,split_part(span_id, ':', 2)::integer LIMIT 20""",
-        (trace, span_ids, span_ids),
+           ORDER BY sequence,split_part(span_id, ':', 2)::integer,span_id LIMIT %s OFFSET %s""",
+        (trace, span_ids, span_ids, limit, offset),
     ).fetchall()
+
+
+def span_page(conn, trace, request):
+    rows = evidence_spans(
+        conn, trace, limit=request.span_limit + 1, offset=request.span_offset
+    )
+    next_offset = (
+        request.span_offset + request.span_limit
+        if len(rows) > request.span_limit
+        else None
+    )
+    return rows[: request.span_limit], {
+        "trace_id": trace,
+        "offset": request.span_offset,
+        "limit": request.span_limit,
+        "next_offset": next_offset,
+    }
 
 
 def timed(timings, key, function, *args):
@@ -196,29 +218,57 @@ def execute(state, operation, timings):
                 ).fetchone()
                 if not other:
                     return insufficient("no_comparable_run")
+                first, first_page = span_page(conn, trace, req)
+                second, second_page = span_page(conn, other["trace_id"], req)
                 return {
                     "status": "ok",
                     "runs": [run, other],
-                    "evidence": evidence_spans(conn, trace)
-                    + evidence_spans(conn, other["trace_id"]),
+                    "evidence": first + second,
+                    "evidence_pages": [first_page, second_page],
                     "selection": "first counterpart by trace ID; trials may differ",
                 }
-            return {"status": "ok", "run": run, "evidence": evidence_spans(conn, trace)}
+            spans, page = span_page(conn, trace, req)
+            return {
+                "status": "ok",
+                "run": run,
+                "evidence": spans,
+                "evidence_pages": [page],
+            }
         model = os.getenv("GOOGLE_EMBEDDING_MODEL", "gemini-embedding-001")
         filters = (model, req.outcome, req.outcome)
         select = """SELECT c.trace_id,c.chunk_id,c.span_ids,c.body FROM chunks c JOIN runs r USING (trace_id)
             WHERE c.embedding_model=%s AND r.finished_at IS NOT NULL AND (%s::text IS NULL OR r.outcome=%s)"""
         if req.retrieval == "keyword":
             tools, signal, words = hints(req.question)
-            if tools or signal:
+            retry, error, code = diagnostic_hints(req.question)
+            if retry and not tools and "search" in words:
+                tools = ["search_direct_flight", "search_onestop_flight"]
+            if tools or signal or retry or error or code:
+                kind = "tool_call" if retry and not code else "tool_result"
                 rows = conn.execute(
                     select
                     + """ AND EXISTS (
                        SELECT 1 FROM spans s WHERE s.trace_id=c.trace_id AND c.chunk_id='span:'||s.span_id
-                       AND s.kind='tool_result' AND (%s::text[]='{}' OR s.tool=ANY(%s))
-                       AND (%s::text IS NULL OR s.result_signal=%s)
+                       AND s.kind=%s AND (%s::text[]='{}' OR s.tool=ANY(%s))
+                       AND (%s::text IS NULL OR (CASE WHEN %s THEN s.retry_after ELSE s.result_signal END)=%s)
+                       AND (NOT %s OR s.retry_count>0)
+                       AND (NOT %s OR (CASE WHEN %s THEN s.retry_after IN ('error','timeout') ELSE s.status='error' END))
+                       AND (%s::text IS NULL OR s.error_code=%s)
                     ) ORDER BY c.trace_id,c.chunk_id LIMIT 30""",
-                    (*filters, tools, tools, signal, signal),
+                    (
+                        *filters,
+                        kind,
+                        tools,
+                        tools,
+                        signal,
+                        retry,
+                        signal,
+                        retry,
+                        error,
+                        retry and not code,
+                        code,
+                        code,
+                    ),
                 ).fetchall()
             elif words:
                 query = " | ".join(words)
@@ -266,11 +316,19 @@ def execute(state, operation, timings):
                 )
         if not evidence:
             return insufficient("no_matching_evidence")
-        if not req.explain or not os.getenv("OPENROUTER_QUERY_MODEL"):
+        if not req.explain:
             return {"status": "ok", "evidence": evidence, "claims": []}
+        if not os.getenv("OPENROUTER_QUERY_MODEL"):
+            return {
+                "status": "degraded",
+                "reason": "generation_not_configured",
+                "evidence": evidence,
+                "claims": [],
+            }
         try:
             generated = timed(timings, "generation_ms", explain, evidence)
-        except Exception:  # noqa: BLE001 — preserve validated evidence if generation fails
+        except Exception as exc:  # noqa: BLE001 — preserve validated evidence if generation fails
+            logger.warning("Query generation unavailable (%s)", type(exc).__name__)
             return {
                 "status": "degraded",
                 "reason": "generation_unavailable",
@@ -336,5 +394,6 @@ def query(request: Question, authorization: Annotated[str | None, Header()] = No
                 "principal": hashlib.sha256(configured.encode()).hexdigest(),
             }
         )["result"]
-    except Exception:  # noqa: BLE001 — avoid exposing provider or database errors
+    except Exception as exc:  # noqa: BLE001 — avoid exposing provider or database errors
+        logger.warning("Query failed (%s)", type(exc).__name__)
         raise HTTPException(503, "Query unavailable") from None

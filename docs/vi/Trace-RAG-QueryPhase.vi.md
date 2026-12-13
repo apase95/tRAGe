@@ -2,6 +2,8 @@
 
 **MVP hiện tại:** `POST /query`, xác thực Bearer bằng `TRAGE_QUERY_TOKEN` cho một project. Chạy `uv run --locked python -m trage.indexing migrate` trước. Gửi JSON có `question`, tùy chọn `trace_id`, `session_id` (UUID), `outcome`, `retrieval` (`keyword`/`vector`). Session giữ run đã chọn trong 30 phút. Mặc định tìm từ khóa và trả bằng chứng, không gọi LLM. Để dùng vector, gửi `retrieval: "vector"`, cài `--extra providers` và cấu hình Google. Chỉ gọi model chat khi request có `explain: true` và đã đặt `OPENROUTER_QUERY_MODEL` (không dùng decision model). Nếu chat lỗi, trả bằng chứng với trạng thái `degraded`, không tạo kết luận.
 
+Lookup và compare nhận `span_offset` (mặc định 0) và `span_limit` (mặc định 20, tối đa 100 cho mỗi run). Đọc `evidence_pages[].next_offset` để lấy trang sau; `null` nghĩa là hết span của run đó. Keyword lọc theo lỗi tool, mã lỗi, kết quả rỗng và retry khi nhận diện được điều kiện tường minh.
+
 Sơ đồ và các ghi chú bên dưới mô tả luồng dự kiến; xem [nghiệm thu MVP](../../benchmark/MVP-ACCEPTANCE.md) để biết phần đã kiểm chứng và phần còn thiếu.
 
 [Trang chủ](../../README.vi.md) · [Kiến trúc](Trace-RAG-Architecture.vi.md) · [English](../en/Trace-RAG-QueryPhase.md)
