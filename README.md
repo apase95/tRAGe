@@ -9,7 +9,7 @@
 - **Compare:** “What changed between agent versions on the same task?”
 - **Count exactly:** “How many runs failed?” — answered with SQL, not an LLM. Arbitrary time windows and timeout counts are not supported.
 
-**Status:** The single-project Airline MVP has measured SQL, keyword retrieval, abstention, and complete audit pagination. The reviewed suite reached its Hit@5 target, then passed the regression replay after fixes. These results do not certify chat, vector retrieval, multi-project access, or production load.
+**Status:** [Internal MVP v1 accepted](benchmark/MVP-V1-SIGNOFF.vi.md) for a single Airline project. The [baseline](benchmark/FULL-BASELINE-c205a98.vi.md) records measured SQL, keyword retrieval, abstention, and complete audit pagination. It does not certify chat, vector retrieval, multi-project access, or production load.
 
 ## Run locally
 

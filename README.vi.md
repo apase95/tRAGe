@@ -9,7 +9,7 @@
 - **So sánh:** “Cùng tác vụ, phiên bản mới khác bản cũ ở đâu?”
 - **Đếm chính xác:** “Có bao nhiêu lần chạy thất bại?” — dùng SQL, không dùng LLM. Chưa hỗ trợ đếm timeout hoặc lọc theo khoảng thời gian tùy ý.
 
-**Trạng thái:** MVP Airline cho một project đã đo SQL, keyword, khả năng từ chối và audit đến hết trang. Bộ câu được người dùng rà đạt ngưỡng Hit@5; lần kiểm hồi quy sau khi sửa cũng đạt. Kết quả không áp dụng cho chat, vector, phân quyền nhiều project hay tải production.
+**Trạng thái:** [Đã nghiệm thu MVP v1 nội bộ](benchmark/MVP-V1-SIGNOFF.vi.md) cho một project Airline. [Baseline](benchmark/FULL-BASELINE-c205a98.vi.md) ghi lại số đo SQL, keyword, từ chối và audit đến hết trang. Kết quả không chứng nhận chat, vector, phân quyền nhiều project hay tải production.
 
 ## Chạy local
 
