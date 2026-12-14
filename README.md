@@ -2,36 +2,104 @@
 
 **English** · [Tiếng Việt](README.vi.md)
 
-**tRAGe is a natural-language assistant for investigating AI agent traces.** It helps developers and QA go from a symptom to the relevant run and execution step without reading every log line.
+## Introduction
 
-- **Investigate:** “Where did run R42 fail even though every tool reported OK?”
-- **Find similar runs:** “Which runs repeated a search after getting an empty result?”
-- **Compare:** “What changed between agent versions on the same task?”
-- **Count exactly:** “How many runs failed?” — answered with SQL, not an LLM. Arbitrary time windows and timeout counts are not supported.
+**tRAGe** helps developers and QA teams check AI agent runs without reading every line of a trace. You can find failed tool calls, compare runs from two agent versions, or count failures. Results include `trace_id` and `span_id` so you can check the original evidence.
 
-**Status:** [Internal MVP v1 accepted](benchmark/MVP-V1-SIGNOFF.vi.md) for a single Airline project. The [baseline](benchmark/FULL-BASELINE-c205a98.vi.md) records measured SQL, keyword retrieval, abstention, and complete audit pagination. It does not certify chat, vector retrieval, multi-project access, or production load.
+The system supports one project that uses τ²-Bench Airline traces. It uses SQL and keyword search by default. It only runs vector search or asks an LLM for an explanation when you request it. Access control across multiple projects, performance under production load, and the quality of LLM output have not been verified.
 
-## Run locally
+## Key features
 
-```bash
+| What do you want to do? | What to use |
+| --- | --- |
+| Look up or compare runs | Look up a run by `trace_id` or compare runs for the same task across two agent versions. Go to the next page to see more spans if needed. |
+| Find similar evidence | Search by supported tool names and signals such as empty results, errors, or retries. If the API does not recognize the search intent, it returns `insufficient_evidence` instead of automatically switching to vector search. |
+| Count errors or review all matching spans | Use SQL for supported counts and filtered listings. If the data does not change, use `page.next_offset` to get each page until it is `null`. |
+| Ask a follow-up about the current run | Reuse `session_id` to keep the selected run for 30 minutes without storing chat history in the session. |
+| Search by vector or request an explanation | Use `retrieval: "vector"` to search with pgvector or `explain: true` to call an LLM. A valid citation ID does not prove that the evidence supports the conclusion. |
+
+## Architecture
+
+<p align="center">
+  <img src="public/trage-architecture.svg" width="480" alt="tRAGe indexing and query flows share PostgreSQL and pgvector">
+</p>
+
+| Phase | How it works |
+| --- | --- |
+| [Indexing](docs/vi/Trace-RAG-IndexingPhase.vi.md) | The τ²-Bench adapter keeps only approved metadata. It leaves out conversations, arguments, and raw tool results. The system splits completed runs into chunks. Google creates embeddings for filtered content that is not already in the cache. PostgreSQL and pgvector store evidence and vectors. |
+| [Query](docs/vi/Trace-RAG-QueryPhase.vi.md) | FastAPI checks access for each request. LangGraph then uses SQL or searches for evidence. SQL and keyword search do not call a model by default. Vector search uses Google to create an embedding for the question. If you ask for an explanation, the system sends filtered evidence to a chat model through OpenRouter. |
+
+See the [system design](docs/vi/Trace-RAG-Architecture.vi.md) for each component’s role and the data flow.
+
+## Benchmark
+
+Results for **400 Airline runs, 11,920 spans, and 5,528 chunks**.
+
+| Metric | Result | p95 |
+| --- | --- | ---: |
+| Keyword · Hit@5 | **20/20** questions found at least one labeled span in the top five results | 141 ms |
+| Vector · Hit@5 | **18/20** questions found at least one labeled span in the top five results | 1.32 s |
+| SQL counts | **5/5** questions returned the correct count | 11 ms |
+| Reviewed questions with too little evidence | The system correctly reported insufficient evidence for **6/6** questions | 16 ms |
+| Full result audit | **6/6** filters matched the reference set; the largest case retrieved all **890/890** spans | — |
+
+- All **76 fast-path requests** completed without HTTP errors
+- All 10 explanations had valid citation IDs, with a p95 of **10.96 s**
+- The same reviewed questions were used again after fixes. These are regression test results, not results from a new blind test.
+
+See the [full report](benchmark/FULL-BASELINE-c205a98.vi.md) and [case-level results](benchmark/baselines/c205a98.json).
+
+## Install
+
+Requires Python 3.12, [`uv`](https://docs.astral.sh/uv/), and Docker Compose.
+
+```sh
+git clone https://github.com/apase95/tRAGe.git
+cd tRAGe
 uv sync --locked --python 3.12
 docker compose up -d --wait db
+uv run --locked python -m trage.indexing migrate
+```
+
+## Quick start
+
+**1. Load sample traces.**
+- Download the [τ²-Bench Airline data](data/tau2-airline/README.md) and follow the [sample indexing commands](docs/vi/Trace-RAG-IndexingPhase.vi.md)
+- Install the `providers` extra and export `GOOGLE_API_KEY` in the terminal where you load the traces to create real embeddings
+
+**2. Start the API.**
+
+```sh
+export TRAGE_QUERY_TOKEN='replace-with-a-local-token'
 uv run --locked uvicorn trage.api:app
 ```
 
-- `GET /healthz` checks the API; `GET /readyz` checks PostgreSQL and pgvector. The Compose DB listens on `127.0.0.1:55433`.
-- `uv run --locked pytest -q` runs without provider credentials. Add `TRAGE_TEST_DB=1` to include the local pgvector test.
-- For a live provider smoke test, put the keys and model IDs from `.env.example` in `.env`, then run `uv run --locked --extra providers python -m trage.smoke_providers`. It sends synthetic input only. The decision check uses OpenRouter Decisions (`noul`, `choice`, `score`). Set `OPENROUTER_SMOKE_MODEL` to additionally check a separate chat model for structured answers.
+**3. List tool errors.**
 
-## Try a trace
+```sh
+curl -fsS http://127.0.0.1:8000/query \
+  -H "Authorization: Bearer $TRAGE_QUERY_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"question":"List tool errors","listing":{"status":"error","limit":5}}'
+```
 
-- Follow [Indexing](docs/en/Trace-RAG-IndexingPhase.md) to migrate, adapt, and ingest a small sample. Ingest uses the Google embedding provider.
-- Follow [Query](docs/en/Trace-RAG-QueryPhase.md) to configure the bearer token and call `POST /query`. Keyword evidence is the default; model-generated explanations are opt-in.
-- See the [reviewed acceptance run](benchmark/V1-REVIEWED-ACCEPTANCE.vi.md) and [regression recheck](benchmark/V1-DIAGNOSTIC-RECHECK.vi.md). Against the 400-run corpus, `uv run --locked python -m benchmark.v1_suite --manifest benchmark/v1-reviewed-intents.jsonl --audit --require-pass` checks the evidence-only gates without model calls. A limited preview is reported separately from complete audit pagination.
+Use `/healthz` to check the API process and `/readyz` to check PostgreSQL and pgvector.
 
-## Read next
+## Development
 
-- [Product and MVP scope](docs/en/Trace-RAG-Business.md)
-- [Architecture, stack, and scaling plan](docs/en/Trace-RAG-Architecture.md)
-- [Phase 1: Indexing](docs/en/Trace-RAG-IndexingPhase.md) · [Phase 2: Query](docs/en/Trace-RAG-QueryPhase.md)
-- [Benchmark plan](docs/en/Trace-RAG-Benchmark.md) · [Implementation plan](docs/en/Trace-RAG-Planning.md)
+```sh
+uv run --locked pytest -q
+TRAGE_TEST_DB=1 uv run --locked pytest -q
+
+uv run --locked python -m benchmark.v1_suite \
+  --manifest benchmark/v1-reviewed-intents.jsonl --audit --require-pass
+```
+
+## Contact
+
+- [GitHub Issues](https://github.com/apase95/tRAGe/issues) — bug reports and feature requests.
+- Maintainer: [@apase95](https://github.com/apase95).
+
+## License
+
+The project source code uses the [MIT License](LICENSE). The benchmark data comes from another project. Read the [data source notes](data/tau2-airline/README.md) before you use or share the data.
