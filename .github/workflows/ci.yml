@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  repository-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check license, environment files, and patch whitespace
+        shell: bash
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BASE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+          test -s LICENSE
+          if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -vE '\.env\.example$'; then
+            echo 'Do not track environment files other than .env.example.' >&2
+            exit 1
+          fi
+          base="${PR_BASE:-${PUSH_BASE:-}}"
+          if [[ -n "$base" && ! "$base" =~ ^0+$ ]] && git cat-file -e "$base^{commit}"; then
+            git diff --check "$base" HEAD
+          else
+            git show --format= --check HEAD
+          fi
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.12'
+      - run: uv sync --locked
+      - run: uv run --locked ruff check trage tests benchmark
+      - run: uv run --locked ruff format --check trage tests benchmark
+      - run: docker compose up -d --wait db
+      - run: uv run --locked pytest -q
+        env:
+          TRAGE_TEST_DB: '1'
+      - if: always()
+        run: docker compose down -v

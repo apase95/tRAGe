@@ -1,0 +1,14 @@
+[project]
+name = "trage"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["fastapi", "httpx", "ijson", "langgraph", "psycopg[binary]", "pydantic", "python-dotenv", "uvicorn"]
+
+[project.optional-dependencies]
+providers = ["google-genai", "langchain-google-genai", "langchain-openai"]
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

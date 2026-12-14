@@ -1,0 +1,4 @@
+{"id":"DEV-EMPTY","question":"Tìm kết quả trả rỗng khi gọi lệnh tính toán.","tool":"calculate","signal":"empty_result","reason":"no_matching_evidence"}
+{"id":"DEV-STATUS","question":"Show where the assistant checked a flight's operational status.","tool":"get_flight_status"}
+{"id":"DEV-CERTIFICATE","question":"Show an example of a certificate-issuing tool result.","tool":"send_certificate"}
+{"id":"DEV-CONTROL","question":"Agent gọi công cụ tính toán ở lần chạy nào?","tool":"calculate","signal":null}
